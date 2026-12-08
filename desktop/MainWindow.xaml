@@ -213,7 +213,7 @@
                         <StackPanel x:Name="EmptyHint" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock x:Name="EmptyTitle" Text="① 左边选模板  ② 选时间  ③ 在浏览器打开"
                                        Foreground="#94A3B8" FontSize="13" HorizontalAlignment="Center" />
-                            <TextBlock x:Name="EmptySub" Text="要做新口径，点左上「＋ 新建」，用勾选的方式拼出来"
+                            <TextBlock x:Name="EmptySub" Text="新口径：左上「＋ 新建」→「整表出明细」，两下就成；改口径：右键一张卡片「复制这张，改几个字段」"
                                        Foreground="#C0C8D6" FontSize="11.5" Margin="0,8,0,0"
                                        HorizontalAlignment="Center" />
                         </StackPanel>

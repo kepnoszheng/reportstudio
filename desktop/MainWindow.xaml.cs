@@ -100,7 +100,12 @@ public partial class MainWindow : Window
             if (kw.Length > 0 && !d.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)) continue;
             TemplateList.Children.Add(Card(d.Name, d.Category,
                 string.IsNullOrWhiteSpace(d.Description) ? "自己做的报表" : d.Description,
-                "我的", () => ApplySaved(d)));
+                "我的", () => ApplySaved(d),
+                new (string Text, Action Act)[]
+                {
+                    ("复制这张，改几个字段", () => OnCloneReport(d)),
+                    ("复制成新的一张（原样）", () => OnDuplicate(d))
+                }));
         }
 
         foreach (var t in TemplateLibrary.All())
@@ -108,7 +113,8 @@ public partial class MainWindow : Window
             if (kw.Length > 0 && !t.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
                 && !t.Category.Contains(kw, StringComparison.OrdinalIgnoreCase)) continue;
             TemplateList.Children.Add(Card(t.Name, t.Category, t.Description, "内置",
-                () => ApplyTemplate(t)));
+                () => ApplyTemplate(t),
+                new (string Text, Action Act)[] { ("存成我的（冻结成一张固定报表）", () => OnFreeze(t)) }));
         }
 
         if (TemplateList.Children.Count == 0)
@@ -122,8 +128,9 @@ public partial class MainWindow : Window
             });
     }
 
-    /// <summary>一张模板卡片。整张可点，点一下直接出 SQL 并试运行。</summary>
-    private Button Card(string name, string category, string desc, string kind, Action onClick)
+    /// <summary>一张模板卡片。整张可点，点一下直接出 SQL 并试运行；右键还有"复制改"。</summary>
+    private Button Card(string name, string category, string desc, string kind, Action onClick,
+                        IEnumerable<(string Text, Action Act)>? menu = null)
     {
         var head = new Grid();
         head.Children.Add(new TextBlock
@@ -174,6 +181,19 @@ public partial class MainWindow : Window
         };
         System.Windows.Automation.AutomationProperties.SetName(card, name);
         card.Click += (_, _) => onClick();
+
+        if (menu != null)
+        {
+            var cm = new ContextMenu();
+            foreach (var (text, act) in menu)
+            {
+                var mi = new MenuItem { Header = text, FontSize = 12 };
+                mi.Click += (_, _) => act();
+                cm.Items.Add(mi);
+            }
+            card.ContextMenu = cm;
+        }
+
         return card;
     }
 
@@ -221,27 +241,108 @@ public partial class MainWindow : Window
     {
         var win = new TemplateEditorWindow(CurrentSource(), CurrentProfile(), _schema);
         if (win.ShowDialog() != true || win.Result == null) return;
+        SaveNew(win.Result, win.ResultSpec);
+    }
 
-        // 存成"我的报表"，下次在左边一点就能用
+    /// <summary>存成"我的报表"，顺手把它怎么建下来的（列配置）也存一份。</summary>
+    private void SaveNew(ReportTemplate r, TemplateEditorWindow.EditorSpec? spec)
+    {
         var def = new ReportDef
         {
-            Name = win.Result.Name,
-            Category = win.Result.Category,
-            Description = win.Result.Description,
-            SqlText = win.Result.SqlText,
+            Code = r.Code,
+            Name = r.Name,
+            Category = r.Category,
+            Description = r.Description,
+            SqlText = r.SqlText,
             SourceId = CurrentSource()?.Id ?? 0
         };
         try
         {
             _store.Save(def);
+            var saved = _store.Reports().First(x => x.Name == def.Name);
+            if (spec != null) TemplateSpecStore.Save(saved.Id, spec);
             BuildTemplateCards();
-            ApplySaved(_store.Reports().First(x => x.Name == def.Name));
+            ApplySaved(saved);
             Status("已存进「我的」，下次点左边就能用");
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, "保存失败：\n" + ex.Message, "提示");
         }
+    }
+
+    /// <summary>
+    /// 复制一张改几个字段：把原来的列配置套进向导，只需要改动的那一两列。
+    /// 配置文件没了就从 SQL 里反推。
+    /// </summary>
+    private void OnCloneReport(ReportDef d)
+    {
+        var spec = TemplateSpecStore.Load(d.Id) ?? TemplateEditorWindow.FromSql(d.SqlText);
+        if (spec == null)
+        {
+            Status($"「{d.Name}」不是用向导建的，反推不出列配置。用「＋ 新建」重做一张更快。");
+            return;
+        }
+
+        spec.Name = d.Name + " 副本";
+        if (string.IsNullOrWhiteSpace(spec.Category)) spec.Category = "我的报表";
+
+        var win = new TemplateEditorWindow(CurrentSource(), CurrentProfile(), _schema);
+        win.Preload(spec);
+        if (win.ShowDialog() != true || win.Result == null) return;
+        SaveNew(win.Result, win.ResultSpec);
+    }
+
+    /// <summary>原样复制一张（SQL、参数都不动），只改名。</summary>
+    private void OnDuplicate(ReportDef d)
+    {
+        var spec = TemplateSpecStore.Load(d.Id);
+        var copy = new ReportTemplate
+        {
+            Code = "copy-" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
+            Name = d.Name + " 副本",
+            Category = string.IsNullOrWhiteSpace(d.Category) ? "我的报表" : d.Category,
+            Description = d.Description,
+            SqlText = d.SqlText,
+            Params = new List<ReportParam>
+            {
+                new() { Name = "date_from", Label = "开始日期", Type = "date", Default = "-30" },
+                new() { Name = "date_to", Label = "结束日期", Type = "date", Default = "today" }
+            }
+        };
+        if (spec != null) { spec.Name = copy.Name; }
+        SaveNew(copy, spec);
+    }
+
+    /// <summary>把内置模板编译成这个库的真 SQL，冻结成一张自己的报表。</summary>
+    private void OnFreeze(ReportTemplate t)
+    {
+        var src = CurrentSource();
+        if (src == null) { Status("先加一个数据源"); return; }
+
+        var profile = TopUpFromDict(CurrentProfile(), src);
+        if (profile == null)
+        {
+            Status("这个库还没有表结构。先「识别库结构」或「导入数据字典」。");
+            return;
+        }
+
+        var miss = new List<string>();
+        var sql = SqlPortable.ToBindStyle(SemanticCompiler.Compile(t.SqlText, profile, miss), profile.Provider);
+
+        SaveNew(new ReportTemplate
+        {
+            Code = "frz-" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
+            Name = t.Name + "（我的）",
+            Category = "我的报表",
+            Description = t.Description,
+            SqlText = sql,
+            Params = new List<ReportParam>
+            {
+                new() { Name = "date_from", Label = "开始日期", Type = "date", Default = "-30" },
+                new() { Name = "date_to", Label = "结束日期", Type = "date", Default = "today" }
+            }
+        }, null);
     }
 
     private void OnToggleSql(object sender, RoutedEventArgs e)

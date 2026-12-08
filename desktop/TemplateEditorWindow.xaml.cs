@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using ReportBox.Models;
@@ -21,6 +22,35 @@ public partial class TemplateEditorWindow : Window
 
     /// <summary>保存后的模板，交给主窗口存成"我的报表"。</summary>
     public ReportTemplate? Result { get; private set; }
+
+    /// <summary>
+    /// 建这张报表时的"配置"（哪张表、勾了哪些列、每列什么用法）。
+    /// 存下来是为了以后能「复制这张，改几个字段」，不用重新勾一遍。
+    /// </summary>
+    public EditorSpec? ResultSpec { get; private set; }
+
+    private EditorSpec? _pending;
+
+    /// <summary>打开时就带着上次的配置，用于"复制一张改改"。</summary>
+    public void Preload(EditorSpec spec) => _pending = spec;
+
+    public class EditorSpec
+    {
+        public string Table { get; set; } = "";
+        public string Prefix { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string Category { get; set; } = "";
+        public string Description { get; set; } = "";
+        public bool DateRange { get; set; } = true;
+        public List<SpecCol> Cols { get; set; } = new();
+    }
+
+    public class SpecCol
+    {
+        public string Name { get; set; } = "";
+        public string Use { get; set; } = "不使用";
+        public bool On { get; set; }
+    }
 
     public TemplateEditorWindow(DataSourceDef? src, MappingProfile? profile, SchemaReader schema)
     {
@@ -100,6 +130,7 @@ public partial class TemplateEditorWindow : Window
                        ?? exam
                        ?? picks.FirstOrDefault();
             if (best != null) TableCombo.SelectedItem = best;
+            ApplyPendingIfSame();
         }
         catch (Exception ex)
         {
@@ -135,9 +166,7 @@ public partial class TemplateEditorWindow : Window
 
             // 免去第一件事：把最常用的那个时间列勾成"时间范围"。
             // 只勾一个 —— 把三个时间列全勾上，出来的明细里有三列时间，没意义。
-            var timeRow = rows.FirstOrDefault(r => r.Comment == "报告时间")
-                          ?? rows.FirstOrDefault(r => r.Comment.Contains("检查时间"))
-                          ?? rows.FirstOrDefault(r => r.Comment.Contains("时间") || r.Comment.Contains("日期"));
+            var timeRow = PickTimeColumn(rows);
             if (timeRow != null)
             {
                 timeRow.On = true;
@@ -152,6 +181,9 @@ public partial class TemplateEditorWindow : Window
             var q = QualifyTable(pick.Table);
             var dot = q.LastIndexOf('.');
             PrefixBox.Text = dot > 0 ? q[..(dot + 1)] : "";
+
+            // 复制来的配置优先，别再按"默认勾一个时间列"盖掉
+            if (ApplyPendingIfSame()) return;
             ApplyFilter();
         }
         catch (Exception ex)
@@ -171,6 +203,10 @@ public partial class TemplateEditorWindow : Window
             ? _all
             : _all.Where(r => r.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
                               || r.Comment.Contains(kw, StringComparison.OrdinalIgnoreCase)).ToList();
+
+        // 勾选/用法的改动是直接改对象字段，DataGrid 不会自己刷新；
+        // 同一个 List 实例再赋一次也等于没赋（WPF 比引用），所以先置空。
+        ColGrid.ItemsSource = null;
         ColGrid.ItemsSource = shown;
         ColCountText.Text = $"已勾 {_all.Count(r => r.On)} / {_all.Count} 列";
         _loading = false;
@@ -190,6 +226,143 @@ public partial class TemplateEditorWindow : Window
         // XAML 解析时 IsChecked=True 也会触发一次，那会儿 SqlPreview 还没建出来
         if (!IsLoaded) return;
         BuildSql();
+    }
+
+    // ---------------- 省事的两个按钮 --------------
+
+    /// <summary>一个时间列都不挑，按"报告时间 → 检查时间 → 任何时间"的顺序挑一个。</summary>
+    private static ColRow? PickTimeColumn(List<ColRow> rows) =>
+        rows.FirstOrDefault(r => r.Comment == "报告时间")
+        ?? rows.FirstOrDefault(r => r.Comment.Contains("检查时间"))
+        ?? rows.FirstOrDefault(r => r.Comment.Contains("时间") || r.Comment.Contains("日期"));
+
+    /// <summary>
+    /// 「整表出明细」：不勾了，全部字段按明细出，报告时间当范围。
+    /// 大部分实施要的就是这个——把表里的数据拉出来给科主任看。
+    /// </summary>
+    private void OnAllDetail(object sender, RoutedEventArgs e)
+    {
+        if (_all.Count == 0) return;
+
+        var timeRow = PickTimeColumn(_all);
+        foreach (var r in _all)
+        {
+            // 主键、内部 id 出在明细里没人看，还占一列
+            var skip = r.Name.Equals("IID", StringComparison.OrdinalIgnoreCase)
+                       || r.Comment.Contains("主键")
+                       || r.Comment.Contains("内码");
+            r.On = !skip;
+            r.Use = skip ? "不使用" : "明细";
+        }
+
+        if (timeRow != null)
+        {
+            timeRow.On = true;
+            timeRow.Use = "时间范围";
+        }
+
+        DateRangeCheck.IsChecked = true;
+
+        var pick = TableCombo.SelectedItem as TablePick;
+        if (pick != null)
+            NameBox.Text = (string.IsNullOrWhiteSpace(pick.Comment) ? pick.Table : pick.Comment) + "明细";
+
+        ApplyFilter();
+        HintText.Text = $"整表明细：{_all.Count(r => r.On)} 列全出，按「{(timeRow?.Comment.Length > 0 ? timeRow!.Comment : timeRow?.Name ?? "")}」卡范围。要删哪列直接取消勾。";
+    }
+
+    private void OnClearAll(object sender, RoutedEventArgs e)
+    {
+        foreach (var r in _all)
+        {
+            r.On = false;
+            r.Use = "不使用";
+        }
+        ApplyFilter();
+    }
+
+    // ---------------- 复制一张改改 --------------
+
+    /// <summary>把上次的列配置套回来。表对不上就先切表；目标表不在这套库里就放弃。</summary>
+    private bool ApplyPendingIfSame()
+    {
+        if (_pending == null) return false;
+        var pick = TableCombo.SelectedItem as TablePick;
+        if (pick == null) return false;
+
+        var spec = _pending;
+        _pending = null;
+
+        if (!pick.Table.Equals(spec.Table, StringComparison.OrdinalIgnoreCase))
+        {
+            var items = TableCombo.ItemsSource as IEnumerable<TablePick>;
+            var target = items?.FirstOrDefault(p =>
+                p.Table.Equals(spec.Table, StringComparison.OrdinalIgnoreCase));
+            if (target == null)
+            {
+                HintText.Text = $"这张报表建在「{spec.Table}」上，当前库里没有这张表（换库了？）。列得重新勾。";
+                ApplyFilter();
+                return true;
+            }
+            _pending = spec;
+            TableCombo.SelectedItem = target;   // 切过去会再进一次本方法
+            return true;
+        }
+
+        if (spec.Name.Length > 0) NameBox.Text = spec.Name;
+        if (spec.Category.Length > 0) CategoryBox.Text = spec.Category;
+        if (spec.Description.Length > 0) DescBox.Text = spec.Description;
+        if (spec.Prefix.Length > 0) PrefixBox.Text = spec.Prefix;
+        DateRangeCheck.IsChecked = spec.DateRange;
+
+        var byName = spec.Cols.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _all)
+        {
+            var c = byName.GetValueOrDefault(r.Name);
+            if (c == null) { r.On = false; r.Use = "不使用"; continue; }
+            r.On = c.On;
+            r.Use = c.Use;
+        }
+
+        ApplyFilter();
+        HintText.Text = $"这是复制来的配置：{_all.Count(x => x.On)} 列已勾好，改完存成一张新的就行。";
+        return true;
+    }
+
+    /// <summary>从已经存下的 SQL 反推列配置（老报表没有配置文件时兜底）。</summary>
+    public static EditorSpec? FromSql(string sql)
+    {
+        var fm = Regex.Match(sql, @"\bFROM\s+([\w\.]+)\s+t\b", RegexOptions.IgnoreCase);
+        if (!fm.Success) return null;
+
+        var full = fm.Groups[1].Value;
+        var dot = full.LastIndexOf('.');
+        var spec = new EditorSpec
+        {
+            Table = dot >= 0 ? full[(dot + 1)..] : full,
+            Prefix = dot >= 0 ? full[..(dot + 1)] : ""
+        };
+
+        var groups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var gm = Regex.Match(sql, @"\bGROUP\s+BY\s+([^\n\r]+)", RegexOptions.IgnoreCase);
+        if (gm.Success)
+            foreach (Match c in Regex.Matches(gm.Groups[1].Value, @"t\.(\w+)"))
+                groups.Add(c.Groups[1].Value);
+
+        var wm = Regex.Match(sql, @"\bWHERE\s+t\.(\w+)\s*>=", RegexOptions.IgnoreCase);
+        var timeCol = wm.Success ? wm.Groups[1].Value : "";
+
+        foreach (Match c in Regex.Matches(sql, @"t\.(\w+)\s+AS\s+""([^""]+)"""))
+        {
+            var col = c.Groups[1].Value;
+            var use = groups.Contains(col) ? "分组"
+                : col.Equals(timeCol, StringComparison.OrdinalIgnoreCase) ? "时间范围"
+                : "明细";
+            spec.Cols.Add(new SpecCol { Name = col, Use = use, On = true });
+        }
+
+        spec.DateRange = timeCol.Length > 0;
+        return spec.Cols.Count > 0 ? spec : null;
     }
 
     // ---------------- 拼 SQL --------------
@@ -303,9 +476,20 @@ public partial class TemplateEditorWindow : Window
             return;
         }
 
+        ResultSpec = new EditorSpec
+        {
+            Table = (TableCombo.SelectedItem as TablePick)?.Table ?? "",
+            Prefix = (PrefixBox.Text ?? "").Trim(),
+            Name = name,
+            Category = CategoryBox.Text.Trim(),
+            Description = DescBox.Text.Trim(),
+            DateRange = DateRangeCheck.IsChecked == true,
+            Cols = _all.Select(r => new SpecCol { Name = r.Name, Use = r.Use, On = r.On }).ToList()
+        };
+
         Result = new ReportTemplate
         {
-            Code = "user-" + DateTime.Now.ToString("yyyyMMddHHmmss"),
+            Code = "user-" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
             Name = name,
             Category = string.IsNullOrWhiteSpace(CategoryBox.Text) ? "我的报表" : CategoryBox.Text.Trim(),
             Description = DescBox.Text.Trim(),
