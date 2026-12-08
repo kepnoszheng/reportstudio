@@ -1,0 +1,132 @@
+@{
+    ViewData["Title"] = "编辑映射 · " + ((MappingProfile)ViewBag.Profile).Name;
+    ViewData["Subtitle"] = "核对自动识别结果，改错的字段即可";
+    var p = (MappingProfile)ViewBag.Profile;
+    var source = (DataSourceDef)ViewBag.Source;
+    var entities = (List<LogicalEntityDef>)ViewBag.Entities;
+    var tables = (List<string>)ViewBag.Tables;
+    var cols = (Dictionary<string, List<string>>)ViewBag.Columns;
+}
+
+<form method="post" asp-action="Save" asp-route-id="@p.Id">
+    @Html.AntiForgeryToken()
+
+    <div class="stack">
+
+        <div class="card">
+            <div class="card-body">
+                <div class="filter-bar">
+                    <div class="filter-item" style="min-width:300px">
+                        <label class="label">配置名称</label>
+                        <input type="text" name="name" value="@p.Name" />
+                    </div>
+                    <div class="filter-item" style="min-width:240px">
+                        <label class="label">数据源</label>
+                        <input type="text" value="@source.Name · @DbProviders.Label(source.Provider)" disabled />
+                    </div>
+                    <div class="filter-actions">
+                        <a class="btn btn-secondary" asp-action="Check" asp-route-id="@p.Id">模板自检</a>
+                        <button type="submit" class="btn btn-primary">保存映射</button>
+                    </div>
+                </div>
+                <div class="muted" style="line-height:1.8;margin-top:12px">
+                    表达式里用 <code class="sql-mini">{{t}}</code> 代表本表，例如 <code class="sql-mini">{{t}}.PATIENT_NAME</code>。
+                    需要跨表取名字时直接写子查询，例如
+                    <code class="sql-mini">(SELECT d.DEPT_NAME FROM DEPT d WHERE d.ID = {{t}}.DEPT_ID)</code>。
+                    留空表示"这家医院没有这个字段"，引用它的模板会提示缺字段。
+                </div>
+            </div>
+        </div>
+
+        @foreach (var def in entities)
+        {
+            var em = p.Entity(def.Key) ?? new EntityMapping { Entity = def.Key };
+            var cur = string.IsNullOrWhiteSpace(em.Table) ? "" : em.QualifiedTable;
+            var entityCols = cols.ContainsKey(def.Key) ? cols[def.Key] : new List<string>();
+            var mapped = def.Fields.Count(f => !string.IsNullOrWhiteSpace(em.Fields.GetValueOrDefault(f.Key)));
+
+            <div class="card">
+                <div class="card-head">
+                    <div class="card-title">@def.Label <span class="muted" style="font-weight:400">· 已映射 @mapped/@def.Fields.Count</span></div>
+                    <span class="muted" style="font-size:12px">@def.Hint</span>
+                </div>
+                <div class="card-body">
+                    <div class="field" style="max-width:420px">
+                        <label class="label">主表（SCHEMA|表名）</label>
+                        <input type="text" name="t_@def.Key" value="@cur" list="tableList" placeholder="例如 RIS|EXAM_INFO" />
+                    </div>
+
+                    <div class="table-wrap">
+                        <table class="grid" style="table-layout:fixed">
+                            <thead>
+                            <tr>
+                                <th style="width:200px">标准字段</th>
+                                <th style="width:190px">物理列（辅助填充）</th>
+                                <th>表达式</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            @foreach (var f in def.Fields)
+                            {
+                                var val = em.Fields.GetValueOrDefault(f.Key) ?? "";
+                                <tr>
+                                    <td>
+                                        <div style="font-weight:600">@f.Label
+                                            @if (f.Derived)
+                                            {
+                                                <span class="tag tag-gray" style="margin-left:4px">派生</span>
+                                            }
+                                        </div>
+                                        <div class="muted" style="font-size:11.5px">@f.Hint</div>
+                                    </td>
+                                    <td>
+                                        @if (entityCols.Count == 0)
+                                        {
+                                            <span class="muted" style="font-size:12px">先选主表</span>
+                                        }
+                                        else
+                                        {
+                                            <select onchange="fillExpr(this)">
+                                                <option value="">— 选列 —</option>
+                                                @foreach (var c in entityCols)
+                                                {
+                                                    <option value="@c">@c</option>
+                                                }
+                                            </select>
+                                        }
+                                    </td>
+                                    <td>
+                                        <input type="text" class="expr" name="f_@(def.Key)_@(f.Key)" value="@val" placeholder="留空 = 不用此字段" />
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+            <a class="btn btn-ghost" asp-action="Index">返回列表</a>
+            <button type="submit" class="btn btn-primary">保存映射</button>
+        </div>
+    </div>
+
+    <datalist id="tableList">
+        @foreach (var t in tables)
+        {
+            <option value="@t"></option>
+        }
+    </datalist>
+</form>
+
+@section Scripts {
+<script>
+    function fillExpr(sel) {
+        if (!sel.value) return;
+        var input = sel.closest('tr').querySelector('input.expr');
+        if (!input.value) input.value = '{{t}}.' + sel.value;
+    }
+</script>
+}

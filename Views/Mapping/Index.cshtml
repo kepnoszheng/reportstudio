@@ -1,0 +1,132 @@
+@model List<MappingProfile>
+@{
+    ViewData["Title"] = "库结构";
+    ViewData["Subtitle"] = "配一次就够，平时不用管；只为了让模板认得你们库的字段";
+    var sources = ViewBag.Sources as List<DataSourceDef> ?? new List<DataSourceDef>();
+}
+
+<div class="stack">
+    <div class="card">
+        <div class="card-head">
+            <div class="card-title">识别库结构</div>
+        </div>
+        <div class="card-body">
+            <div class="muted" style="line-height:1.8;margin-bottom:14px">
+                选一个数据源，工具会读表清单，自动认出「检查记录」「报告记录」两张主表，
+                再把患者姓名、报告医生、阳性标记这些字段对上，连要关联别表取名字的都一起生成。
+                猜错的改一下就行，改完模板就能直接生成报表 —— 这是唯一需要你做的一次性准备。
+            </div>
+            <form method="post" asp-action="Create" class="filter-bar">
+                @Html.AntiForgeryToken()
+                <div class="filter-item" style="min-width:280px">
+                    <label class="label">数据源（医院库）</label>
+                    <select name="sourceId">
+                        @foreach (var s in sources)
+                        {
+                            <option value="@s.Id">@s.Name · @DbProviders.Label(s.Provider)</option>
+                        }
+                    </select>
+                </div>
+                <div class="filter-item" style="min-width:240px">
+                    <label class="label">名称（写清厂商/医院，便于复用）</label>
+                    <input type="text" name="name" placeholder="例如：卫宁健康 · 某某人民医院" />
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="btn btn-primary">识别并保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head">
+            <div class="card-title">已识别</div>
+            <span class="muted">@Model.Count 份</span>
+        </div>
+        <div class="card-body" style="border-bottom:1px solid var(--border)">
+            <form method="post" asp-action="Import" enctype="multipart/form-data" class="filter-bar">
+                @Html.AntiForgeryToken()
+                <div class="filter-item" style="min-width:240px">
+                    <label class="label">导入同厂商的配置（JSON）</label>
+                    <input type="file" name="file" accept="application/json,.json" />
+                </div>
+                <div class="filter-item" style="min-width:220px">
+                    <label class="label">接到哪个数据源</label>
+                    <select name="sourceId">
+                        @foreach (var s in sources)
+                        {
+                            <option value="@s.Id">@s.Name · @DbProviders.Label(s.Provider)</option>
+                        }
+                    </select>
+                </div>
+                <div class="filter-item" style="min-width:200px">
+                    <label class="label">新名称（可空）</label>
+                    <input type="text" name="name" placeholder="例如：某某县人民医院" />
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="btn btn-secondary">导入并自检</button>
+                </div>
+            </form>
+            <div class="muted" style="font-size:12px;margin-top:8px">
+                同一厂商的医院表结构基本一致，把上一家的配置导进来、换个数据源，10 分钟就能用 —— 这是复用成本最低的一条路。
+            </div>
+        </div>
+        @if (Model.Count == 0)
+        {
+            <div class="card-body">
+                <div class="empty">
+                    <div class="empty-title">还没有映射配置</div>
+                    <div class="muted">上面选一个数据源，点「自动识别并创建」就能生成第一份。</div>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="grid">
+                    <thead>
+                    <tr>
+                        <th>名称</th>
+                        <th>数据库</th>
+                        <th>字段完成度</th>
+                        <th>主表</th>
+                        <th>更新时间</th>
+                        <th style="width:260px">操作</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    @foreach (var p in Model)
+                    {
+                        var prog = p.Progress();
+                        var pct = prog.Total == 0 ? 0 : prog.Mapped * 100 / prog.Total;
+                        <tr>
+                            <td><strong>@p.Name</strong><div class="muted" style="font-size:11.5px">@p.Code</div></td>
+                            <td>@DbProviders.Label(p.Provider)</td>
+                            <td>
+                                <span class="tag @(pct >= 80 ? "tag-green" : pct >= 50 ? "tag-blue" : "tag-gray")">@prog.Mapped / @prog.Total</span>
+                            </td>
+                            <td class="muted" style="font-size:12px">
+                                @foreach (var e in p.Entities.Where(x => !string.IsNullOrWhiteSpace(x.Table)))
+                                {
+                                    <div>@(LogicalModel.Get(e.Entity)?.Label)：@e.QualifiedTable</div>
+                                }
+                            </td>
+                            <td class="muted" style="font-size:12px">@p.UpdatedAt.ToString("MM-dd HH:mm")</td>
+                            <td>
+                                <a class="btn btn-primary btn-sm" asp-action="Edit" asp-route-id="@p.Id">看字段</a>
+                                <a class="btn btn-secondary btn-sm" asp-action="Check" asp-route-id="@p.Id">能跑哪些报表</a>
+                                <a class="btn btn-ghost btn-sm" asp-action="Export" asp-route-id="@p.Id">导出</a>
+                                <form method="post" asp-action="Delete" asp-route-id="@p.Id" class="inline"
+                                      onsubmit="return confirm('删除这份映射？已引用它的报表会失效。')">
+                                    @Html.AntiForgeryToken()
+                                    <button type="submit" class="btn btn-danger btn-sm">删除</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>

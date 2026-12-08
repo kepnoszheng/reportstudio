@@ -1,0 +1,51 @@
+@model List<ReportTemplate>
+@{
+    ViewData["Title"] = "模板库";
+    ViewData["Subtitle"] = "点一下，直接变成能跑的报表";
+}
+
+<div class="stack">
+    <div class="card">
+        <div class="card-body">
+            <div class="muted" style="line-height:1.8">
+                模板是现成的报表骨架。点「生成报表」，工具会按你连的库把它翻译成能直接跑的 SQL，
+                表名、字段名、日期函数都已经换成你们医院的写法——所以生成出来就是一张能用的报表，不是需要你改的半成品。
+                生成后一样可以手改、可以导出 Excel。
+            </div>
+        </div>
+    </div>
+
+    <div class="grid grid-3">
+        @foreach (var t in Model)
+        {
+            <div class="rc-card">
+                <div class="rc-head">
+                    <div class="rc-name">@t.Name</div>
+                    <span class="tag tag-blue">@t.Category</span>
+                </div>
+                <div class="rc-desc">@t.Description</div>
+                <div class="rc-foot">
+                    <form method="post" asp-action="Import" class="inline">
+                        @Html.AntiForgeryToken()
+                        <input type="hidden" name="code" value="@t.Code" />
+                        <button type="submit" class="btn btn-primary btn-sm">生成报表</button>
+                    </form>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="toggleSql('@t.Code')">看它统计什么</button>
+                </div>
+                <div id="sql-@t.Code" style="display:none" class="muted">
+                    <div style="font-size:12px;margin-bottom:6px">这张报表用到的标准字段（生成时会翻译成你们库的字段）：</div>
+                    <div style="font-size:12px">@string.Join("、", SemanticCompiler.Required(t.SqlText))</div>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    function toggleSql(code) {
+        var el = document.getElementById('sql-' + code);
+        el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    }
+</script>
+}

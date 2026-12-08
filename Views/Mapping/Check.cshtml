@@ -1,0 +1,69 @@
+@using ReportBox.Controllers
+@model List<MappingController.CheckRow>
+@{
+    var p = (MappingProfile)ViewBag.Profile;
+    var source = (DataSourceDef)ViewBag.Source;
+    ViewData["Title"] = "这个库能跑哪些报表";
+    ViewData["Subtitle"] = "12 张内置报表逐张试一遍，看哪些直接可用、哪些还缺字段";
+    var ok = Model.Count(x => x.Status == "可运行" || x.Status == "无数据");
+}
+
+<div class="stack">
+    <div class="card">
+        <div class="card-body">
+            <div class="filter-bar">
+                <div class="filter-item">
+                    <label class="label">库结构</label>
+                    <input type="text" value="@p.Name" disabled />
+                </div>
+                <div class="filter-item">
+                    <label class="label">数据源</label>
+                    <input type="text" value="@source.Name · @DbProviders.Label(source.Provider)" disabled />
+                </div>
+                <div class="filter-item">
+                    <label class="label">结果</label>
+                    <input type="text" value="@ok / @Model.Count 张模板可用" disabled />
+                </div>
+                <div class="filter-actions">
+                    <a class="btn btn-secondary" asp-action="Edit" asp-route-id="@p.Id">回去改字段</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="table-wrap">
+            <table class="grid">
+                <thead>
+                <tr>
+                    <th style="width:180px">模板</th>
+                    <th style="width:100px">状态</th>
+                    <th>说明</th>
+                    <th style="width:110px">耗时</th>
+                </tr>
+                </thead>
+                <tbody>
+                @foreach (var r in Model)
+                {
+                    <tr>
+                        <td><strong>@r.Name</strong></td>
+                        <td>
+                            <span class="tag @(r.Status == "可运行" ? "tag-green" : r.Status == "无数据" ? "tag-blue" : "tag-gray")">@r.Status</span>
+                        </td>
+                        <td style="font-size:12.5px">@r.Detail</td>
+                        <td class="muted" style="font-size:12px">@(r.Ms > 0 ? r.Ms + " ms" : "—")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-body muted" style="line-height:1.8;font-size:12.5px">
+            <b>怎么看这张表：</b><br />
+            「可运行」= 字段齐全、SQL 在目标库跑通了；「无数据」= 跑通了但这段时间没数据（可能选的日期范围不对，也可能库是空的）；
+            「缺字段」= 模板需要的标准字段还没映射，回上一页补；「报错」= 字段映射了但表达式写错，按提示改。
+        </div>
+    </div>
+</div>

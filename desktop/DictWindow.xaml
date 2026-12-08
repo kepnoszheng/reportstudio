@@ -1,0 +1,104 @@
+<Window x:Class="ReportApp.DictWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="导入数据字典" Height="700" Width="1000" MinHeight="520" MinWidth="820"
+        WindowStartupLocation="CenterOwner"
+        Background="#F6F8FB" FontFamily="Microsoft YaHei" FontSize="12.5">
+
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <StackPanel>
+                <TextBlock Text="把 Word 里的数据字典全选复制，粘到左边" FontWeight="SemiBold" FontSize="13.5" />
+                <TextBlock Foreground="#94A3B8" FontSize="11.5" Margin="0,4,0,0" TextWrapping="Wrap"
+                           Text="每张表要有「逻辑名 | 中文表名 | 物理名 | 表名」这一行，下面再跟字段列表。带中文备注解析得最准。" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                <Button Content="打开文件" Click="OnOpenFile" Padding="12,5" Background="#FFFFFF"
+                        BorderBrush="#E5E9F0" Cursor="Hand" />
+                <Button Content="清空" Click="OnClear" Margin="8,0,0,0" Padding="12,5"
+                        Background="#FFFFFF" BorderBrush="#E5E9F0" Cursor="Hand" />
+                <Button Content="解析" Click="OnParse" Margin="8,0,0,0" Padding="16,5"
+                        Background="#2563EB" Foreground="White" BorderThickness="0" Cursor="Hand" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="400" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#E5E9F0" BorderThickness="1" CornerRadius="8">
+                <TextBox x:Name="SourceBox" Background="Transparent" BorderThickness="0"
+                         AcceptsReturn="True" AcceptsTab="True" TextWrapping="NoWrap"
+                         VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                         FontFamily="Consolas" FontSize="12" Padding="10"
+                         TextChanged="OnTextChanged" />
+            </Border>
+
+            <Border Grid.Column="1" Margin="12,0,0,0" Background="#FFFFFF" BorderBrush="#E5E9F0"
+                    BorderThickness="1" CornerRadius="8">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Margin="12,10,12,8">
+                        <TextBlock x:Name="PreviewHint" Text="解析结果会显示在这里"
+                                   Foreground="#64748B" FontSize="12" TextWrapping="Wrap" />
+                        <DockPanel Margin="0,8,0,0">
+                            <TextBlock DockPanel.Dock="Top" Text="勾掉不用的表，识别时就不会拿它们去凑" 
+                                       Foreground="#94A3B8" FontSize="11" Margin="0,0,0,6" />
+                            <StackPanel Orientation="Horizontal">
+                                <TextBox x:Name="FilterBox" Width="150" Padding="6,4" BorderBrush="#E5E9F0"
+                                         TextChanged="OnFilterChanged" />
+                                <TextBlock Text="搜表名/中文名" Foreground="#94A3B8" FontSize="11"
+                                           VerticalAlignment="Center" Margin="6,0,0,0" />
+                                <Button Content="全选" Click="OnCheckAll" Padding="10,4" Margin="10,0,0,0"
+                                        Background="#FFFFFF" BorderBrush="#E5E9F0" Cursor="Hand" />
+                                <Button Content="全不选" Click="OnCheckNone" Padding="10,4" Margin="6,0,0,0"
+                                        Background="#FFFFFF" BorderBrush="#E5E9F0" Cursor="Hand" />
+                            </StackPanel>
+                        </DockPanel>
+                    </StackPanel>
+                    <DataGrid x:Name="TableGrid" AutoGenerateColumns="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="#F1F5F9" BorderThickness="0" RowHeight="26"
+                              Background="Transparent" CanUserAddRows="False" FontSize="12"
+                              SelectionMode="Single">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="参与" Width="46" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Enabled, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center" Click="OnToggleTable" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="物理表名" Binding="{Binding Name}" Width="180" IsReadOnly="True" />
+                            <DataGridTextColumn Header="逻辑名" Binding="{Binding Comment}" Width="*" IsReadOnly="True" />
+                            <DataGridTextColumn Header="字段" Binding="{Binding Columns.Count}" Width="46" IsReadOnly="True" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="字典名称" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,8,0" />
+                <TextBox x:Name="NameBox" Width="220" Padding="7,5" BorderBrush="#E5E9F0" />
+                <TextBlock Text="这份字典是哪种库" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,8,0" />
+                <ComboBox x:Name="ProviderBox" Width="120" Padding="6,4" BorderBrush="#E5E9F0"
+                          ToolTip="生成 SQL 时按这个库的写法：日期函数、取整、参数占位都不一样。医院 RIS 多数是 Oracle。" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="取消" Click="OnCancel" Padding="14,6" Margin="0,0,8,0" />
+                <Button x:Name="BtnImport" Content="导入" Click="OnImport" Padding="20,6"
+                        Background="#2563EB" Foreground="White" BorderThickness="0" IsEnabled="False" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

@@ -1,0 +1,99 @@
+@{
+    var def = (ReportDef)ViewBag.Def;
+    var src = (DataSourceDef)ViewBag.Source;
+    var ps = (List<ReportParam>)ViewBag.Params;
+    var raw = (Dictionary<string, string?>)ViewBag.Raw;
+    var result = ViewBag.Result as ReportResult;
+    var error = ViewBag.Error as string;
+
+    ViewData["Title"] = def.Name;
+    ViewData["Subtitle"] = string.IsNullOrWhiteSpace(def.Description)
+        ? $"数据源：{src.Name}（{DbProviders.Label(src.Provider)}）"
+        : def.Description;
+}
+
+<div class="stack">
+
+    <div class="card">
+        <div class="card-body">
+            <form method="post" id="runForm">
+                @Html.AntiForgeryToken()
+                <div class="filter-bar">
+                    @if (!ps.Any())
+                    {
+                        <div class="muted">这张报表没有参数，直接查询即可。</div>
+                    }
+                    @foreach (var p in ps)
+                    {
+                        var v = raw.TryGetValue(p.Name, out var x) && !string.IsNullOrEmpty(x) ? x : SqlSafety.ResolveDefault(p.Default);
+                        <div class="filter-item">
+                            <label class="label">@p.Label</label>
+                            @if (p.Type == "date")
+                            {
+                                <input type="date" name="@p.Name" value="@v" />
+                            }
+                            else
+                            {
+                                <input type="text" name="@p.Name" value="@v" />
+                            }
+                        </div>
+                    }
+                    <div class="filter-actions">
+                        <button type="submit" class="btn btn-primary">查询</button>
+                        <button type="button" class="btn btn-secondary" onclick="exportCsv()">导出 CSV</button>
+                        <a class="btn btn-ghost" asp-controller="Home" asp-action="Index">返回目录</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(error))
+    {
+        <div class="alert alert-error">@error</div>
+    }
+
+    @if (result != null)
+    {
+        <div class="card">
+            <div class="card-head">
+                <div class="card-title">查询结果</div>
+                <div class="muted">
+                    共 @result.Rows.Count 行@(result.Truncated ? "（已截断到 5000 行）" : "") · 耗时 @result.ElapsedMs ms
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="grid">
+                    <thead>
+                        <tr>@foreach (var c in result.Columns) { <th>@c</th> }</tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in result.Rows)
+                        {
+                            <tr>@foreach (var cell in row) { <td>@(cell?.ToString() ?? "")</td> }</tr>
+                        }
+                        @if (!result.Rows.Any())
+                        {
+                            <tr><td colspan="@Math.Max(1, result.Columns.Count)" class="muted" style="text-align:center;padding:24px">该条件下没有数据</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <details class="sql-details">
+                <summary>查看执行的 SQL</summary>
+                <pre>@result.Sql</pre>
+            </details>
+        </div>
+    }
+</div>
+
+@section Scripts {
+<script>
+    function exportCsv() {
+        var fd = new FormData(document.getElementById('runForm'));
+        var q = new URLSearchParams();
+        fd.forEach(function (v, k) { if (k !== '__RequestVerificationToken' && v) q.append(k, v); });
+        window.location = '/Report/Export?code=@def.Code&' + q.toString();
+    }
+</script>
+}

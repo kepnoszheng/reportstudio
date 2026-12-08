@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>ReportStudio</AssemblyName>
+    <RootNamespace>ReportApp</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>ReportStudio 报表工坊</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 内置 Kestrel：需要"在网页打开"报表时用 -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.11" />
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="5.2.2" />
+    <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.5.1" />
+    <PackageReference Include="MySqlConnector" Version="2.3.7" />
+    <PackageReference Include="Npgsql" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 直接复用网页版已经验证过的数据访问层，避免两套实现走偏 -->
+    <Compile Include="..\Models\*.cs" Link="Shared\Models\%(Filename)%(Extension)" />
+    <Compile Include="..\Services\*.cs" Link="Shared\Services\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

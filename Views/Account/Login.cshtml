@@ -1,0 +1,45 @@
+@{
+    Layout = null;
+    ViewData["Title"] = "登录";
+}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 · ReportBox</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="login-body">
+<div class="login-wrap">
+    <div class="login-card">
+        <div class="login-brand">
+            <div class="brand-logo">□</div>
+            <div>
+                <strong>ReportBox</strong>
+                <div class="login-brand-sub">报表工具 · 实施自助取数</div>
+            </div>
+        </div>
+
+        <form method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]" />
+            <div class="field">
+                <label class="label">账号</label>
+                <input type="text" name="username" value="@ViewData["Username"]" autofocus />
+            </div>
+            <div class="field">
+                <label class="label">密码</label>
+                <input type="password" name="password" />
+            </div>
+            @if (ViewData["Error"] is string e)
+            {
+                <div class="alert alert-error" style="margin-bottom:12px">@e</div>
+            }
+            <button type="submit" class="btn btn-primary btn-block">登 录</button>
+        </form>
+    </div>
+    <div class="login-tip">默认账号 admin / admin123，可在 appsettings.json 修改</div>
+</div>
+</body>
+</html>

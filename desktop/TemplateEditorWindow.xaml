@@ -1,0 +1,154 @@
+<Window x:Class="ReportApp.TemplateEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="新建报表" Height="720" Width="1060" MinHeight="560" MinWidth="880"
+        WindowStartupLocation="CenterOwner"
+        Background="#F4F6FA" FontFamily="Microsoft YaHei" FontSize="12.5">
+
+    <Grid Margin="18,16,18,14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 标题 -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Text="新建报表" FontWeight="SemiBold" FontSize="15" Foreground="#0F172A" />
+                <TextBlock x:Name="HintText" Text="选一张表，勾几列，SQL 自动拼出来。不用写语句。"
+                           Foreground="#7A8799" FontSize="11.5" Margin="0,5,0,0" TextWrapping="Wrap" />
+            </StackPanel>
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="452" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 左：表 + 列 -->
+            <Border Grid.Column="0" Background="White" BorderBrush="#E6EAF2" BorderThickness="1"
+                    CornerRadius="10" Padding="14">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top">
+                        <TextBlock Text="① 选表" Foreground="#475569" FontSize="12" FontWeight="SemiBold" />
+                        <ComboBox x:Name="TableCombo" Margin="0,6,0,0" Padding="6,4"
+                                  DisplayMemberPath="Display" SelectionChanged="OnTableChanged" />
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="表前缀（可选）" Foreground="#94A3B8" FontSize="11"
+                                       VerticalAlignment="Center" />
+                            <TextBox x:Name="PrefixBox" Width="110" Margin="8,0,0,0" Padding="6,3" FontSize="11.5"
+                                     BorderBrush="#E6EAF2" TextChanged="OnOptionChanged"
+                                     ToolTip="表在 RISF 这个 schema 下就填 RISF.（带点）" />
+                            <TextBlock Text="Oracle 里表不属于当前账号时填，例如 RISF." Foreground="#B0B9C6"
+                                       FontSize="10.5" VerticalAlignment="Center" Margin="8,0,0,0" />
+                        </StackPanel>
+                        <Grid Margin="0,12,0,6">
+                            <TextBlock Text="② 勾选要出的列" Foreground="#475569" FontSize="12"
+                                       FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="ColCountText" HorizontalAlignment="Right" Foreground="#94A3B8"
+                                       FontSize="11" VerticalAlignment="Center" />
+                        </Grid>
+                        <TextBox x:Name="ColFilter" Margin="0,0,0,8" Padding="7,5" FontSize="11.5"
+                                 BorderBrush="#E6EAF2" TextChanged="OnColFilter"
+                                 ToolTip="按列名或中文备注筛" />
+                    </StackPanel>
+
+                    <DataGrid x:Name="ColGrid" AutoGenerateColumns="False" CanUserAddRows="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              HorizontalGridLinesBrush="#F2F5F9" BorderThickness="0" RowHeight="30"
+                              Background="Transparent" SelectionMode="Single" FontSize="11.5">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="参与" Width="44">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding On, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center" Click="OnColChangedAny" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="列名" Binding="{Binding Name}" Width="112" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontFamily" Value="Consolas" />
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="中文备注" Binding="{Binding Comment}" Width="*" IsReadOnly="True" />
+                            <DataGridTemplateColumn Header="用法" Width="98">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ComboBox ItemsSource="{Binding Uses}"
+                                                  SelectedItem="{Binding Use, UpdateSourceTrigger=PropertyChanged}"
+                                                  SelectionChanged="OnColChangedAny" FontSize="11"
+                                                  BorderThickness="0" Background="Transparent" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </DockPanel>
+            </Border>
+
+            <!-- 右：SQL + 信息 -->
+            <Grid Grid.Column="1" Margin="14,0,0,0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <StackPanel Grid.Row="0">
+                    <Grid>
+                        <TextBlock Text="③ 生成的 SQL" Foreground="#475569" FontSize="12" FontWeight="SemiBold" />
+                        <CheckBox x:Name="DateRangeCheck" HorizontalAlignment="Right" IsChecked="True"
+                                  Checked="OnOptionChanged" Unchecked="OnOptionChanged">
+                            <TextBlock Text="加时间范围（date_from / date_to）" FontSize="11" Foreground="#64748B" />
+                        </CheckBox>
+                    </Grid>
+                    <TextBlock x:Name="WarnText" Foreground="#B45309" FontSize="11" Margin="0,6,0,0"
+                               TextWrapping="Wrap" Visibility="Collapsed" />
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="#101827" CornerRadius="10" Margin="0,8,0,0">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBox x:Name="SqlPreview" Background="Transparent" Foreground="#D8E1F0"
+                                 BorderThickness="0" FontFamily="Consolas" FontSize="12"
+                                 AcceptsReturn="True" TextWrapping="NoWrap" Padding="14" IsReadOnly="True" />
+                    </ScrollViewer>
+                </Border>
+
+                <Grid Grid.Row="2" Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                        <TextBlock Text="报表名称" Foreground="#64748B" FontSize="11.5" />
+                        <TextBox x:Name="NameBox" Margin="0,5,0,0" Padding="7,5" BorderBrush="#E6EAF2" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="分类" Foreground="#64748B" FontSize="11.5" />
+                        <TextBox x:Name="CategoryBox" Text="我的报表" Margin="0,5,0,0" Padding="7,5"
+                                 BorderBrush="#E6EAF2" />
+                    </StackPanel>
+                </Grid>
+
+                <StackPanel Grid.Row="3">
+                    <TextBlock Text="说明（会显示在左边的卡片上，给同事看）" Foreground="#64748B" FontSize="11.5"
+                               Margin="0,10,0,0" />
+                    <TextBox x:Name="DescBox" Margin="0,5,0,0" Padding="7,5" BorderBrush="#E6EAF2" Height="52"
+                             TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <Button Content="取消" Click="OnCancel" Padding="16,7" Background="White"
+                                BorderBrush="#DDE3EC" Cursor="Hand" Margin="0,0,8,0" />
+                        <Button Content="保存到我的报表" Click="OnSave" Padding="18,7" Background="#2563EB"
+                                Foreground="White" BorderThickness="0" Cursor="Hand" x:Name="BtnSave" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

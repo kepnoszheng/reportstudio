@@ -1,0 +1,426 @@
+@{
+    var def = ViewBag.Def as ReportDef;
+    var sources = (List<DataSourceDef>)ViewBag.Sources;
+    var profiles = ViewBag.Profiles as List<MappingProfile> ?? new List<MappingProfile>();
+    int profileId = (int)(ViewBag.ProfileId ?? 0);
+    var defaultSourceId = (int)ViewBag.DefaultSourceId;
+    var title = def == null ? "新建报表" : "编辑报表";
+
+    ViewData["Title"] = title;
+    ViewData["Subtitle"] = "左边写 SQL 或用可视化拖字段，右边实时出结果，保存后网页直接打开";
+    var paramJsonJs = System.Text.Json.JsonSerializer.Serialize(ViewBag.ParamJson as string ?? "[]");
+}
+
+<div class="stack">
+
+    <div class="card">
+        <div class="card-body toolbar">
+            <div class="editor-head">
+                <div class="toolbar-title">@title</div>
+                <div class="muted">数据源：<strong id="srcLabel">@(sources.FirstOrDefault(s => s.Id == defaultSourceId)?.Name)</strong></div>
+            </div>
+            <div class="toolbar-actions">
+                <select id="sourceSelect" class="input" style="width:220px">
+                    @foreach (var s in sources)
+                    {
+                        <option value="@s.Id" selected="@(s.Id == defaultSourceId)">@s.Name（@DbProviders.Label(s.Provider)）</option>
+                    }
+                </select>
+                <button type="button" class="btn btn-primary" onclick="preview()">试运行 (Ctrl+Enter)</button>
+                <button type="button" class="btn btn-secondary" onclick="saveReport()">保存</button>
+                <a class="btn btn-ghost" asp-controller="Home" asp-action="Index">返回目录</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="editor-body">
+
+        <div class="card editor-main">
+            <div class="tabs">
+                <button type="button" class="tab active" data-tab="sql" onclick="switchTab('sql')">写 SQL</button>
+                <button type="button" class="tab" data-tab="builder" onclick="switchTab('builder')">可视化拖字段</button>
+            </div>
+
+            <div id="panelSql" class="tab-panel">
+                <textarea id="sqlEditor" class="sql-box" spellcheck="false" wrap="off">@ViewBag.SqlText</textarea>
+            </div>
+
+            <div id="panelBuilder" class="tab-panel" style="display:none">
+                <div class="builder-row">
+                    <label class="label">表</label>
+                    <select id="tableSelect" class="input" onchange="loadColumns()">
+                        <option value="">（正在读取表…）</option>
+                    </select>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="loadTables()">刷新</button>
+                </div>
+
+                <div class="builder-cols" id="colBox">
+                    <div class="muted">选一张表后，这里列出字段。</div>
+                </div>
+
+                <div class="builder-row" style="margin-top:12px">
+                    <label class="label">条件</label>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="addWhere()">+ 加条件</button>
+                </div>
+                <div id="whereBox" class="where-box"></div>
+
+                <div class="builder-actions">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="generateSql()">生成 SQL</button>
+                    <span class="muted">生成后会写回 SQL 编辑器，可继续手改</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="card editor-side">
+            <div class="side-title">查询参数</div>
+            <div class="muted" style="font-size:12px;margin-bottom:10px">
+                SQL 里写 &#64;名字 会自动识别，默认值支持 today / -30 / 2026-01-01。
+            </div>
+            <div id="paramList"><div class="muted">SQL 里还没有参数</div></div>
+
+            <div class="side-title" style="margin-top:18px">保存信息</div>
+            <div class="field"><label class="label">报表名称</label>
+                <input type="text" id="sName" class="input" value="@ViewBag.Name" /></div>
+            <div class="field"><label class="label">编码（英文，唯一）</label>
+                <input type="text" id="sCode" class="input" value="@ViewBag.Code" /></div>
+            <div class="field"><label class="label">分类</label>
+                <input type="text" id="sCategory" class="input" value="@ViewBag.Category" /></div>
+            <div class="field"><label class="label">说明</label>
+                <input type="text" id="sDesc" class="input" value="@ViewBag.Description" /></div>
+            <label class="check"><input type="checkbox" id="sPublished" checked="@((bool)ViewBag.IsPublished)" />
+                <span>发布到报表目录</span></label>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head">
+            <div class="card-title">试运行结果</div>
+            <div id="meta" class="muted">点「试运行」查看结果</div>
+        </div>
+        <div id="resultBox" class="result-box"><div class="placeholder">还没有执行</div></div>
+        <details class="sql-details" id="sqlDetail" style="display:none">
+            <summary>执行的 SQL 与参数</summary>
+            <pre id="sqlUsed"></pre>
+        </details>
+    </div>
+</div>
+
+<form id="saveForm" method="post" asp-controller="Design" asp-action="Save" style="display:none">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="id" value="@(def?.Id ?? 0)" />
+    <input type="hidden" name="code" id="fCode" />
+    <input type="hidden" name="name" id="fName" />
+    <input type="hidden" name="category" id="fCategory" />
+    <input type="hidden" name="description" id="fDescription" />
+    <input type="hidden" name="sourceId" id="fSourceId" />
+    <input type="hidden" name="profileId" id="fProfileId" />
+    <input type="hidden" name="sqlText" id="fSql" />
+    <input type="hidden" name="paramJson" id="fParams" />
+    <input type="hidden" name="isPublished" id="fPublished" />
+</form>
+
+@section Scripts {
+<script>
+    var AT = String.fromCharCode(64);
+    var INIT_PARAMS = @Html.Raw(paramJsonJs);
+    var paramMap = {};
+    try { (JSON.parse(INIT_PARAMS || '[]')).forEach(function (p) { paramMap[p.name] = p; }); } catch (e) { }
+
+    function esc(s) {
+        return String(s === undefined || s === null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function switchTab(name) {
+        document.querySelectorAll('.tab').forEach(function (t) {
+            t.classList.toggle('active', t.dataset.tab === name);
+        });
+        document.getElementById('panelSql').style.display = name === 'sql' ? 'block' : 'none';
+        document.getElementById('panelBuilder').style.display = name === 'builder' ? 'block' : 'none';
+        if (name === 'builder' && document.getElementById('tableSelect').options.length <= 1) loadTables();
+    }
+
+    // ---------- 参数 ----------
+    function extractParams(sql) {
+        var s = sql.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ');
+        var re = new RegExp('\\' + AT + '([A-Za-z_][A-Za-z0-9_]*)', 'g');
+        var hits = s.match(re) || [];
+        var seen = [], out = [];
+        hits.forEach(function (h) {
+            var n = h.slice(1);
+            if (seen.indexOf(n.toLowerCase()) < 0) { seen.push(n.toLowerCase()); out.push(n); }
+        });
+        return out;
+    }
+
+    function guessType(n) {
+        var l = n.toLowerCase();
+        return (l.indexOf('date') >= 0 || l.indexOf('from') >= 0 || l.indexOf('start') >= 0 ||
+                l.indexOf('end') >= 0 || l.indexOf('to') === 0) ? 'date' : 'text';
+    }
+
+    function guessDefault(n, type) {
+        if (type !== 'date') return '';
+        var l = n.toLowerCase();
+        return (l.indexOf('to') === 0 || l.indexOf('end') >= 0) ? 'today' : '-30';
+    }
+
+    function renderParams() {
+        var names = extractParams(document.getElementById('sqlEditor').value);
+        var box = document.getElementById('paramList');
+        if (!names.length) { box.innerHTML = '<div class="muted">SQL 里还没有参数</div>'; return; }
+        var html = '';
+        names.forEach(function (n) {
+            var p = paramMap[n] || {};
+            var type = p.type || guessType(n);
+            var dv = (p['default'] === undefined || p['default'] === null) ? guessDefault(n, type) : p['default'];
+            html += '<div class="param-row" data-name="' + n + '">'
+                + '<code>' + AT + n + '</code>'
+                + '<input class="input p-label" value="' + esc(p.label || n) + '" placeholder="中文标签" />'
+                + '<select class="input p-type"><option value="date"' + (type === 'date' ? ' selected' : '') + '>日期</option>'
+                + '<option value="text"' + (type === 'text' ? ' selected' : '') + '>文本</option></select>'
+                + '<input class="input p-default" value="' + esc(dv) + '" placeholder="默认值" />'
+                + '</div>';
+        });
+        box.innerHTML = html;
+        box.querySelectorAll('.param-row').forEach(function (row) {
+            function sync() {
+                paramMap[row.dataset.name] = {
+                    name: row.dataset.name,
+                    label: row.querySelector('.p-label').value,
+                    type: row.querySelector('.p-type').value,
+                    'default': row.querySelector('.p-default').value
+                };
+            }
+            row.querySelectorAll('input,select').forEach(function (el) { el.addEventListener('change', sync); });
+            sync();
+        });
+    }
+
+    function paramArray() {
+        return extractParams(document.getElementById('sqlEditor').value).map(function (n) {
+            var p = paramMap[n] || {};
+            var type = p.type || guessType(n);
+            return {
+                name: n, label: p.label || n, type: type,
+                'default': (p['default'] === undefined || p['default'] === null) ? guessDefault(n, type) : p['default']
+            };
+        });
+    }
+
+    function paramValues() {
+        var v = {};
+        paramArray().forEach(function (p) {
+            var x = p['default'];
+            if (x === 'today') x = new Date().toISOString().slice(0, 10);
+            else if (/^-\d+$/.test(x || '')) {
+                var d = new Date(); d.setDate(d.getDate() + parseInt(x, 10));
+                x = d.toISOString().slice(0, 10);
+            }
+            v[p.name] = x || '';
+        });
+        return v;
+    }
+
+    // ---------- 试运行 ----------
+    function preview() {
+        var sql = document.getElementById('sqlEditor').value;
+        var meta = document.getElementById('meta');
+        var box = document.getElementById('resultBox');
+        if (!sql.trim()) { box.innerHTML = '<div class="alert alert-error">请先写 SQL</div>'; return; }
+
+        meta.textContent = '执行中…';
+        fetch('/Design/Preview', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sourceId: parseInt(document.getElementById('sourceSelect').value),
+                profileId: 0,
+                sql: sql, paramJson: JSON.stringify(paramArray()), params: paramValues()
+            })
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d.ok) {
+                box.innerHTML = '<div class="alert alert-error" style="margin:12px">' + esc(d.error) + '</div>';
+                meta.textContent = '执行失败';
+                return;
+            }
+            var h = '<div class="table-wrap"><table class="grid"><thead><tr>';
+            d.columns.forEach(function (c) { h += '<th>' + esc(c) + '</th>'; });
+            h += '</tr></thead><tbody>';
+            if (!d.rows.length) h += '<tr><td colspan="' + d.columns.length + '" class="muted" style="text-align:center;padding:24px">没有数据</td></tr>';
+            d.rows.forEach(function (row) {
+                h += '<tr>';
+                row.forEach(function (c) { h += '<td>' + esc(c) + '</td>'; });
+                h += '</tr>';
+            });
+            h += '</tbody></table></div>';
+            box.innerHTML = h;
+            meta.textContent = '共 ' + d.rows.length + ' 行 · ' + d.elapsed + ' ms'
+                + (d.truncated ? '（已截断）' : '') + (d.compiled ? ' · 已按映射编译' : '');
+            document.getElementById('sqlDetail').style.display = 'block';
+            var pv = '';
+            Object.keys(d.paramsUsed || {}).forEach(function (k) { pv += AT + k + ' = ' + d.paramsUsed[k] + '\n'; });
+            document.getElementById('sqlUsed').textContent = d.sql + '\n\n参数：\n' + (pv || '（无）');
+        })
+        .catch(function (e) { box.innerHTML = '<div class="alert alert-error" style="margin:12px">请求失败：' + esc(e) + '</div>'; });
+    }
+
+    // ---------- 可视化构建器 ----------
+    var currentColumns = [];
+
+    function loadTables() {
+        var sel = document.getElementById('tableSelect');
+        sel.innerHTML = '<option value="">（正在读取…）</option>';
+        fetch('/Design/Tables?sourceId=' + document.getElementById('sourceSelect').value)
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { sel.innerHTML = '<option value="">' + esc(d.error) + '</option>'; return; }
+                sel.innerHTML = '<option value="">— 选表 —</option>';
+                d.tables.forEach(function (t) {
+                    var o = document.createElement('option'); o.value = t; o.textContent = t;
+                    sel.appendChild(o);
+                });
+            });
+    }
+
+    function loadColumns() {
+        var table = document.getElementById('tableSelect').value;
+        var box = document.getElementById('colBox');
+        if (!table) { box.innerHTML = '<div class="muted">选一张表后，这里列出字段。</div>'; return; }
+        box.innerHTML = '<div class="muted">读取字段中…</div>';
+        fetch('/Design/Columns?sourceId=' + document.getElementById('sourceSelect').value + '&table=' + encodeURIComponent(table))
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { box.innerHTML = '<div class="alert alert-error">' + esc(d.error) + '</div>'; return; }
+                currentColumns = d.columns;
+                var h = '<div class="col-head"><span>字段</span><span>表头别名</span><span>聚合</span></div>';
+                d.columns.forEach(function (c) {
+                    h += '<div class="col-row">'
+                        + '<label class="check"><input type="checkbox" class="col-ck" value="' + esc(c) + '" /><span>' + esc(c) + '</span></label>'
+                        + '<input class="input col-alias" placeholder="默认用列名" />'
+                        + '<select class="input col-agg"><option value="">明细</option><option value="SUM">SUM</option>'
+                        + '<option value="COUNT">COUNT</option><option value="AVG">AVG</option>'
+                        + '<option value="MAX">MAX</option><option value="MIN">MIN</option></select>'
+                        + '</div>';
+                });
+                box.innerHTML = h;
+            });
+    }
+
+    function addWhere() {
+        var box = document.getElementById('whereBox');
+        var cols = currentColumns.length ? currentColumns : [];
+        var div = document.createElement('div');
+        div.className = 'where-row';
+        var opts = cols.map(function (c) { return '<option value="' + esc(c) + '">' + esc(c) + '</option>'; }).join('');
+        div.innerHTML = '<select class="input w-col">' + (opts || '<option value="">（先选表）</option>') + '</select>'
+            + '<select class="input w-op">'
+            + '<option value="=">=</option><option value="<>">≠</option>'
+            + '<option value=">">&gt;</option><option value="<">&lt;</option>'
+            + '<option value="LIKE">包含</option><option value="BETWEEN">日期区间</option>'
+            + '</select>'
+            + '<input class="input w-val" placeholder="值；区间填参数名 from/to 会自动加参数" />'
+            + '<button type="button" class="btn btn-ghost btn-sm" onclick="this.parentNode.remove()">×</button>';
+        box.appendChild(div);
+    }
+
+    function generateSql() {
+        var table = document.getElementById('tableSelect').value;
+        if (!table) { alert('先选一张表'); return; }
+
+        var cols = [];
+        document.querySelectorAll('#colBox .col-row').forEach(function (row) {
+            var ck = row.querySelector('.col-ck');
+            if (!ck.checked) return;
+            cols.push({
+                name: ck.value,
+                alias: row.querySelector('.col-alias').value.trim(),
+                agg: row.querySelector('.col-agg').value
+            });
+        });
+        if (!cols.length) { alert('至少勾一个字段'); return; }
+
+        var hasAgg = cols.some(function (c) { return c.agg; });
+        var selectParts = cols.map(function (c) {
+            var expr = c.agg ? (c.agg === 'COUNT' ? 'COUNT(' + (c.name === '*' ? '*' : c.name) + ')'
+                                               : c.agg + '(' + c.name + ')')
+                             : c.name;
+            return expr + (c.alias ? ' AS ' + c.alias : (c.agg ? ' AS ' + c.agg + '_' + c.name : ''));
+        });
+
+        var wheres = [];
+        document.querySelectorAll('#whereBox .where-row').forEach(function (row) {
+            var col = row.querySelector('.w-col').value;
+            var op = row.querySelector('.w-op').value;
+            var val = row.querySelector('.w-val').value.trim();
+            if (!col || !val) return;
+            if (op === 'BETWEEN') {
+                wheres.push(col + ' BETWEEN ' + AT + 'from AND ' + AT + 'to');
+            } else if (op === 'LIKE') {
+                wheres.push(col + " LIKE '" + val.replace(/'/g, "''") + "%'");
+            } else if (/^[<>=]|<>/.test(op)) {
+                var isNum = /^-?\d+(\.\d+)?$/.test(val);
+                wheres.push(col + ' ' + op + ' ' + (isNum ? val : "'" + val.replace(/'/g, "''") + "'"));
+            }
+        });
+
+        var sql = 'SELECT ' + selectParts.join(',\n       ') + '\nFROM ' + table;
+        if (wheres.length) sql += '\nWHERE ' + wheres.join('\n  AND ');
+        if (hasAgg) {
+            var groups = cols.filter(function (c) { return !c.agg; }).map(function (c) { return c.name; });
+            if (groups.length) sql += '\nGROUP BY ' + groups.join(', ');
+        }
+        sql += '\nORDER BY 1 DESC';
+
+        document.getElementById('sqlEditor').value = sql;
+        renderParams();
+        switchTab('sql');
+        preview();
+    }
+
+    // ---------- 保存 ----------
+    function saveReport() {
+        var name = document.getElementById('sName').value.trim();
+        var code = document.getElementById('sCode').value.trim();
+        if (!name || !code) { alert('请填写报表名称和编码'); return; }
+        document.getElementById('fName').value = name;
+        document.getElementById('fCode').value = code;
+        document.getElementById('fCategory').value = document.getElementById('sCategory').value.trim() || '未分类';
+        document.getElementById('fDescription').value = document.getElementById('sDesc').value.trim();
+        document.getElementById('fSourceId').value = document.getElementById('sourceSelect').value;
+        document.getElementById('fProfileId').value = '0';
+        document.getElementById('fSql').value = document.getElementById('sqlEditor').value;
+        document.getElementById('fParams').value = JSON.stringify(paramArray());
+        document.getElementById('fPublished').value = document.getElementById('sPublished').checked ? 'true' : 'false';
+        document.getElementById('saveForm').submit();
+    }
+
+    // ---------- 事件 ----------
+    document.getElementById('sqlEditor').addEventListener('keydown', function (e) {
+        if (e.key === 'Tab') {
+            e.preventDefault();
+            var t = e.target, s = t.selectionStart;
+            t.value = t.value.slice(0, s) + '    ' + t.value.slice(t.selectionEnd);
+            t.selectionStart = t.selectionEnd = s + 4;
+        }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); preview(); }
+    });
+    document.getElementById('sqlEditor').addEventListener('input', function () {
+        clearTimeout(window.__pt); window.__pt = setTimeout(renderParams, 500);
+    });
+    document.getElementById('sourceSelect').addEventListener('change', function () {
+        var opt = this.options[this.selectedIndex];
+        document.getElementById('srcLabel').textContent = opt.textContent;
+        document.getElementById('tableSelect').innerHTML = '<option value="">— 选表 —</option>';
+        document.getElementById('colBox').innerHTML = '<div class="muted">选一张表后，这里列出字段。</div>';
+        currentColumns = [];
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        renderParams();
+        if (document.getElementById('sqlEditor').value.trim()) preview();
+    });
+</script>
+}

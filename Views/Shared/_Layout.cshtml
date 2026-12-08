@@ -1,0 +1,83 @@
+@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+    string Nav(string name) => string.Equals(controller, name, StringComparison.OrdinalIgnoreCase)
+        ? "nav-item active" : "nav-item";
+}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] · ReportBox 报表工具</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-logo">□</div>
+            <div class="brand-text">
+                <strong>ReportBox</strong>
+                <span>REPORT TOOLKIT</span>
+            </div>
+        </div>
+
+        <nav class="nav">
+            <div class="nav-group">报表</div>
+            <a class="@Nav("Home")" asp-controller="Home" asp-action="Index">
+                <span class="ico">▤</span> 报表目录
+            </a>
+            <a class="@Nav("Design")" asp-controller="Design" asp-action="Index">
+                <span class="ico">＋</span> 新建 / 编辑
+            </a>
+            <a class="@Nav("Template")" asp-controller="Template" asp-action="Index">
+                <span class="ico">❐</span> 模板库
+            </a>
+
+            <div class="nav-group">设置</div>
+            <a class="@Nav("Source")" asp-controller="Source" asp-action="Index">
+                <span class="ico">⛁</span> 数据源
+            </a>
+            <a class="@Nav("Mapping")" asp-controller="Mapping" asp-action="Index">
+                <span class="ico">⇄</span> 库结构
+            </a>
+        </nav>
+
+        <div class="sidebar-foot">v1.0 · 独立报表工具</div>
+    </aside>
+
+    <div class="main">
+        <header class="topbar">
+            <div>
+                <div class="topbar-title">@ViewData["Title"]</div>
+                <div class="topbar-sub">@ViewData["Subtitle"]</div>
+            </div>
+            <div class="topbar-user">
+                <div class="avatar">实</div>
+                <div class="user-meta">
+                    <strong>@(User.FindFirst("display")?.Value ?? User.Identity?.Name)</strong>
+                    <span>@User.Identity?.Name</span>
+                </div>
+                <form method="post" asp-controller="Account" asp-action="Logout" style="margin-left:8px">
+                    @Html.AntiForgeryToken()
+                    <button type="submit" class="btn btn-ghost btn-sm">退出</button>
+                </form>
+            </div>
+        </header>
+
+        <main class="content">
+            @if (TempData["Success"] is string ok)
+            {
+                <div class="alert alert-success">@ok</div>
+            }
+            @if (TempData["Error"] is string err)
+            {
+                <div class="alert alert-error">@err</div>
+            }
+            @RenderBody()
+        </main>
+    </div>
+</div>
+@await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

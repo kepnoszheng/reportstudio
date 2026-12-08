@@ -1,0 +1,70 @@
+@model List<ReportDef>
+@{
+    ViewData["Title"] = "报表目录";
+    ViewData["Subtitle"] = "实施配好的报表都在这里，点开填条件就能看、能导出";
+    var sources = (List<DataSourceDef>)ViewBag.Sources;
+    var srcName = sources.ToDictionary(s => s.Id, s => s.Name);
+}
+
+<div class="stack">
+
+    <div class="card">
+        <div class="card-body toolbar">
+            <div>
+                <div class="toolbar-title">共 @Model.Count 张报表</div>
+                <div class="muted">数据源 @sources.Count 个 · 点「查看」填参数查数，点「编辑」改 SQL</div>
+            </div>
+            <div class="toolbar-actions">
+                <a class="btn btn-secondary" asp-controller="Template" asp-action="Index">从模板新建</a>
+                <a class="btn btn-primary" asp-controller="Design" asp-action="Index">+ 新建报表</a>
+            </div>
+        </div>
+    </div>
+
+    @if (!Model.Any())
+    {
+        <div class="card"><div class="card-body empty">
+            <div class="empty-title">还没有报表</div>
+            <div class="muted">从「模板库」挑一个导入最快。</div>
+        </div></div>
+    }
+
+    @foreach (var g in Model.GroupBy(r => r.Category))
+    {
+        <div class="group">
+            <div class="group-title">@g.Key</div>
+            <div class="grid">
+                @foreach (var r in g)
+                {
+                    <div class="rc-card">
+                        <div class="rc-head">
+                            <div class="rc-name">@r.Name</div>
+                            <span class="tag @(r.IsPublished ? "tag-green" : "tag-gray")">@(r.IsPublished ? "已发布" : "草稿")</span>
+                        </div>
+                        <div class="rc-desc">@(string.IsNullOrWhiteSpace(r.Description) ? "暂无说明" : r.Description)</div>
+                        <div class="rc-meta">
+                            <code>@r.Code</code>
+                            <span class="muted">· @(srcName.GetValueOrDefault(r.SourceId, "未知数据源"))</span>
+                        </div>
+                        <div class="rc-foot">
+                            <a class="btn btn-primary btn-sm" asp-controller="Report" asp-action="Run" asp-route-code="@r.Code">查看</a>
+                            <a class="btn btn-secondary btn-sm" asp-controller="Design" asp-action="Index" asp-route-id="@r.Id">编辑</a>
+                            <form method="post" asp-controller="Design" asp-action="Publish" class="inline">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@r.Id" />
+                                <input type="hidden" name="published" value="@(r.IsPublished ? "false" : "true")" />
+                                <button type="submit" class="btn btn-ghost btn-sm">@(r.IsPublished ? "下架" : "发布")</button>
+                            </form>
+                            <form method="post" asp-controller="Design" asp-action="Delete" class="inline"
+                                  onsubmit="return confirm('确定删除「@r.Name」？');">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="id" value="@r.Id" />
+                                <button type="submit" class="btn btn-danger btn-sm">删除</button>
+                            </form>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    }
+</div>
