@@ -25,6 +25,9 @@ public static class LayoutRenderer
         .rb-sheet:not(.flat) .rb-right { position:absolute; right:0; top:2px; }
         .rb-sheet.flat .rb-right { margin-bottom:6px; }
         table.rb { width:100%; border-collapse:collapse; font-size:12px; table-layout:fixed; }
+        /* 网页里不硬拉满整屏：两列（维度 + 数字）拉满会变成各占 50%，
+           数字又靠右对齐，看上去像被甩到最右边。改成按内容走，最少 560px。 */
+        .rb-sheet.flat table.rb { width:auto; min-width:560px; max-width:100%; table-layout:auto; }
         table.rb th, table.rb td { padding:7px 9px; vertical-align:middle; word-break:break-all; }
         table.rb.bordered th, table.rb.bordered td { border:1px solid #C7CDD6; }
         table.rb:not(.bordered) th { border-bottom:1.5px solid #94A3B8; }
@@ -131,10 +134,15 @@ public static class LayoutRenderer
         var sb = new StringBuilder();
         sb.Append("<table class='rb").Append(l.Bordered ? " bordered" : "").Append("'>");
 
-        // 列宽
+        // 列宽：版式里写了宽度就用；没写的数值列给个窄宽度，
+        // 免得一列数字孤零零贴在表格最右边。
         sb.Append("<colgroup>");
         foreach (var c in cols)
-            sb.Append("<col").Append(c.Width > 0 ? $" style='width:{c.Width}px'" : "").Append(" />");
+        {
+            var w = c.Width > 0 ? $"width:{c.Width}px"
+                    : (NormalizeAlign(c.Align) == "right" && cols.Count <= 8 ? "width:112px" : "");
+            sb.Append("<col").Append(w.Length > 0 ? $" style='{w}'" : "").Append(" />");
+        }
         sb.Append("</colgroup>");
 
         sb.Append("<thead><tr>");

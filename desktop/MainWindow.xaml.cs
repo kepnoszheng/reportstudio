@@ -230,16 +230,74 @@ public partial class MainWindow : Window
         RunCurrent();
     }
 
+    /// <summary>
+    /// SQL 里真正用到的表名（去掉 schema 前缀、去掉 CTE 名）。
+    /// "表名在这份映射里到底有没有"比看 schema 更准：明细报表那种
+    /// FROM ICNRIS_UIS_EXAM_BG 是没前缀的，只能靠表名本身判断。
+    /// </summary>
+    private static List<string> TablesInSql(string sql)
+    {
+        var rx = System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+
+        // WITH a AS (...), b AS (...) 里定义的名字，不是真表
+        var cte = System.Text.RegularExpressions.Regex
+            .Matches(sql, @"(?:\bWITH|,)\s+([A-Za-z_][A-Za-z0-9_$#]*)\s+AS\s*\(", rx)
+            .Select(m => m.Groups[1].Value)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        return System.Text.RegularExpressions.Regex
+            .Matches(sql, @"\b(?:FROM|JOIN)\s+([A-Za-z_][A-Za-z0-9_$#.]*)", rx)
+            .Select(m => m.Groups[1].Value)
+            .Select(t => t.Contains('.') ? t[(t.LastIndexOf('.') + 1)..] : t)
+            .Where(t => !cte.Contains(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>这份映射里有没有 SQL 用到的这些表。</summary>
+    private static bool TableFits(MappingProfile p, List<string> tables)
+    {
+        if (tables.Count == 0) return true;
+        return tables.All(t =>
+        {
+            var bare = t.Trim();
+            return p.Entities.Any(e =>
+            {
+                var n = (e.Table ?? "").Trim();
+                var q = (e.QualifiedTable ?? "").Trim();
+                return n.EndsWith("." + bare, StringComparison.OrdinalIgnoreCase)
+                       || n.Equals(bare, StringComparison.OrdinalIgnoreCase)
+                       || q.EndsWith("." + bare, StringComparison.OrdinalIgnoreCase)
+                       || q.Equals(bare, StringComparison.OrdinalIgnoreCase);
+            });
+        });
+    }
+
     /// <summary>点"我的报表"：直接用存下来的 SQL。</summary>
     private void ApplySaved(ReportDef d)
     {
         // 报表是建在某一家库上的。现在下拉停在演示库、报表却是院内表，
         // 就会出现"明明做好了、点开说表不存在"。所以先切回它自己的库。
-        var switchedTo = "";
-        if (d.SourceId > 0 && CurrentSource()?.Id != d.SourceId)
+        //
+        // 但老版本存报表时源写错过（演示库上做的报表，SQL 却是院内表），
+        // 按 SourceId 切过去还是错的。所以再看一眼 SQL 里的表：
+        // 这份映射里没有这张表，就找一份有它的映射，跟着那份的源走。
+        var tables = TablesInSql(d.SqlText);
+        var mine = d.SourceId > 0 ? _mappings.All().FirstOrDefault(p => p.SourceId == d.SourceId) : null;
+        var wantId = d.SourceId;
+        var repaired = false;
+
+        if (mine != null && !TableFits(mine, tables))
         {
-            var target = _store.Sources().FirstOrDefault(s => s.Id == d.SourceId);
-            if (target != null && !ReferenceEquals(SourceCombo.SelectedItem, target))
+            var alt = _mappings.All().FirstOrDefault(p => p.SourceId != d.SourceId && TableFits(p, tables));
+            if (alt != null) { wantId = alt.SourceId; repaired = true; }
+        }
+
+        var switchedTo = "";
+        if (wantId > 0 && CurrentSource()?.Id != wantId)
+        {
+            var target = _store.Sources().FirstOrDefault(s => s.Id == wantId);
+            if (target != null)
             {
                 _switchForReport = true;
                 SourceCombo.SelectedItem = target;
@@ -251,9 +309,11 @@ public partial class MainWindow : Window
         _current = d;
         TitleText.Text = d.Name;
         SqlBox.Text = d.SqlText;
-        Status(switchedTo.Length > 0
-            ? $"{d.Name} · 这张建在「{switchedTo}」上，已切过去，SQL 可以直接跑"
-            : $"{d.Name} · 这是你做好的报表，SQL 在下面可以改");
+        Status(repaired && switchedTo.Length > 0
+            ? $"{d.Name} · 这张用的是 {string.Join("、", tables)}，原来存的库没有这些表，已切到「{switchedTo}」"
+            : switchedTo.Length > 0
+                ? $"{d.Name} · 这张建在「{switchedTo}」上，已切过去，SQL 可以直接跑"
+                : $"{d.Name} · 这是你做好的报表，SQL 在下面可以改");
         RunCurrent();
     }
 
