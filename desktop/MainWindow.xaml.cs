@@ -803,9 +803,13 @@ public partial class MainWindow : Window
 
         try
         {
+            // 标题优先用这张报表存的名字（医生一看就知道统计啥），
+            // SQL 被改过才按内容重新猜
+            var title = _current != null && _current.SqlText.Trim() == sql ? _current.Name : GuessTitle(sql);
+
             // 把程序里此刻填的日期带进链接，网页打开就是眼前这个结果
             var values = _paramGetters.ToDictionary(g => g.Name, g => g.Get());
-            var url = _web.Publish(GuessTitle(sql), sql, src.Id, BuildParams(sql), "", values);
+            var url = _web.Publish(title, sql, src.Id, BuildParams(sql), "", values);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             MetaText.Text = "已在浏览器打开：" + url;
         }
@@ -1004,11 +1008,12 @@ public partial class MainWindow : Window
         return s.Length == 0 ? "report" : s;
     }
 
-    private static string GuessTitle(string sql)    {
+    private static string GuessTitle(string sql)
+    {
         // 模板第一行注释常写成「标题：指标 / 指标 / 指标」，网页大标题只留前半句，
         // 否则会被 20 字截断成「...：报告数 / 阳性率 /」这种断尾。
         var m = System.Text.RegularExpressions.Regex.Match(sql, @"--\s*(.{2,24})");
-        if (!m.Success) return "报表结果";
+        if (!m.Success) return TitleFromAliases(sql);
 
         var t = m.Groups[1].Value.Trim();
         var colon = t.IndexOf('：');
@@ -1018,7 +1023,29 @@ public partial class MainWindow : Window
             var slash = t.IndexOf(" / ", StringComparison.Ordinal);
             if (slash > 3) t = t[..slash];
         }
-        return t.Trim().TrimEnd('：', ':', '/', ' ');
+        var head = t.Trim().TrimEnd('：', ':', '/', ' ');
+        return head.Length >= 2 ? head : TitleFromAliases(sql);
+    }
+
+    /// <summary>
+    /// 没有注释时，用 SELECT 里的中文列别名反推报表叫什么。
+    /// 指标报表的列就是「报告量」「按报告医生」，拼起来正好是「报告量 · 按报告医生」。
+    /// 「报表结果」这种写法医生看了不知道统计啥，尽量别落到它。
+    /// </summary>
+    private static string TitleFromAliases(string sql)
+    {
+        var rx = System.Text.RegularExpressions.Regex.Matches(sql, "AS\\s*\"([^\"]{2,14})\"");
+        var names = rx.Select(x => x.Groups[1].Value.Trim())
+                      .Where(n => !n.Contains('(') && !n.Contains(')'))
+                      .Distinct()
+                      .ToList();
+        if (names.Count == 0) return "报表结果";
+
+        // 维度类（按XX、各XX）放后面，指标在前，读起来是「报告量 · 按报告医生」
+        var dim = names.FirstOrDefault(n => n.StartsWith("按") || n.StartsWith("各") || n.StartsWith("分"));
+        var metrics = names.Where(n => n != dim).Take(3).ToList();
+        if (dim == null) return string.Join(" · ", names.Take(3));
+        return (metrics.Count > 0 ? string.Join(" · ", metrics) + " · " : "") + dim;
     }
 
     // ---------------- 库结构 / AI 设置 ----------------

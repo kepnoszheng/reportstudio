@@ -52,6 +52,19 @@ public static class LayoutRenderer
 
         var title = string.IsNullOrWhiteSpace(l.Title) ? (titleFallback ?? "") : l.Title;
         var sub = Expand(l.SubTitle, ps, r);
+
+        // 版式里没写副标题，就按 date_from / date_to 自动补一行统计区间。
+        // 报表拿给医生看，光有标题不够——他得知道这是哪段时间的数。
+        if (string.IsNullOrWhiteSpace(sub) && ps != null)
+        {
+            var f = ps.FirstOrDefault(kv => kv.Key.Contains("from", StringComparison.OrdinalIgnoreCase)
+                                            || kv.Key.Contains("start", StringComparison.OrdinalIgnoreCase)).Value;
+            var t = ps.FirstOrDefault(kv => kv.Key.Contains("to", StringComparison.OrdinalIgnoreCase)
+                                            || kv.Key.Contains("end", StringComparison.OrdinalIgnoreCase)).Value;
+            if (f != null || t != null)
+                sub = "统计区间 " + (string.IsNullOrWhiteSpace(f) ? "最早" : f) + " ~ "
+                      + (string.IsNullOrWhiteSpace(t) ? "今天" : t);
+        }
         var right = Expand(l.RightText, ps, r);
         var align = l.TitleAlign is "left" or "right" or "center" ? l.TitleAlign : "center";
 
