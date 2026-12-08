@@ -1,0 +1,123 @@
+﻿<Window x:Class="ReportApp.MetricWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="指标报表" Width="900" Height="700" WindowStartupLocation="CenterOwner"
+        Background="#F7F9FC" FontFamily="Microsoft YaHei UI, Segoe UI" ResizeMode="CanResize">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="B2V" />
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="BorderBrush" Value="#E6EAF2" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,12" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="190" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="指标报表" FontSize="18" FontWeight="Bold" Foreground="#0F172A" />
+            <TextBlock x:Name="HintText" Margin="0,5,0,0" FontSize="11.5" Foreground="#7A8799"
+                       TextWrapping="Wrap"
+                       Text="勾几个指标、选一个分组维度，SQL 就出来了。阳性率、平均分钟这些公式是定死的，改不了，也就不会算错。" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="统计对象" Foreground="#475569" FontSize="12" VerticalAlignment="Center" />
+                <ComboBox x:Name="EntityCombo" Width="170" Margin="8,0,0,0" Padding="6,4"
+                          DisplayMemberPath="Label" SelectionChanged="OnEntityChanged" />
+                <TextBlock Text="时间按" Foreground="#475569" FontSize="12" VerticalAlignment="Center"
+                           Margin="20,0,0,0" />
+                <ComboBox x:Name="TimeCombo" Width="120" Margin="8,0,0,0" Padding="6,4"
+                          DisplayMemberPath="Label" SelectionChanged="OnOptionChanged" />
+                <TextBlock Text="筛选（@date_from ~ @date_to）" Foreground="#B0B9C6" FontSize="10.5"
+                           VerticalAlignment="Center" Margin="8,0,0,0" />
+            </StackPanel>
+        </Border>
+
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="300" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="② 按什么分组" Foreground="#475569" FontSize="12" FontWeight="SemiBold" />
+                    <ComboBox x:Name="DimCombo" Margin="0,8,0,0" Padding="6,4" DisplayMemberPath="Display"
+                              SelectionChanged="OnOptionChanged" />
+                    <TextBlock x:Name="DimNote" Margin="0,8,0,0" FontSize="10.5" Foreground="#8A96A8"
+                               TextWrapping="Wrap" />
+                    <Border Height="1" Background="#F0F3F8" Margin="0,12" />
+                    <TextBlock Text="换一家医院时，这里的字段会自动走映射——不用改这张报表。"
+                               FontSize="10.5" Foreground="#9AA6B6" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="① 要哪些指标（可多选）" Foreground="#475569"
+                               FontSize="12" FontWeight="SemiBold" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <ItemsControl x:Name="MetricList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,10">
+                                        <CheckBox IsChecked="{Binding On, Mode=TwoWay}" Click="OnMetricToggle">
+                                            <TextBlock Text="{Binding Label}" FontSize="12.5"
+                                                       Foreground="#0F172A" />
+                                        </CheckBox>
+                                        <TextBlock Text="{Binding Note}" FontSize="10.5" Foreground="#8A96A8"
+                                                   Margin="20,2,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Warn}" FontSize="10.5" Foreground="#DC2626"
+                                                   Margin="20,2,0,0" TextWrapping="Wrap"
+                                                   Visibility="{Binding HasWarn, Converter={StaticResource B2V}}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <Border Grid.Row="3" Background="#0F172A" CornerRadius="8" Padding="12" Margin="0,0,0,12">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="生成的 SQL（不带 { } 就已经是这个库的真表名）"
+                           Foreground="#64748B" FontSize="10.5" Margin="0,0,0,6" />
+                <TextBox x:Name="SqlPreview" IsReadOnly="True" Background="Transparent"
+                         Foreground="#7DD3FC" BorderThickness="0" FontFamily="Consolas" FontSize="12"
+                         TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"
+                         HorizontalScrollBarVisibility="Auto" />
+            </DockPanel>
+        </Border>
+
+        <Grid Grid.Row="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Text="报表名称" Foreground="#475569" FontSize="12"
+                       VerticalAlignment="Center" />
+            <TextBox Grid.Column="1" x:Name="NameBox" Margin="8,0,12,0" Padding="7,5" FontSize="12"
+                     BorderBrush="#E6EAF2" />
+            <Button Grid.Column="2" Content="取消" Click="OnCancel" Width="80" Padding="0,6"
+                    Margin="0,0,8,0" Background="#F1F5F9" BorderThickness="0" Cursor="Hand"
+                    Foreground="#475569" />
+            <Button Grid.Column="3" Content="保存到我的报表" Click="OnSave" Width="130" Padding="0,6"
+                    Background="#2563EB" BorderThickness="0" Cursor="Hand" Foreground="White" />
+        </Grid>
+    </Grid>
+</Window>

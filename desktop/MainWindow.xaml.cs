@@ -237,6 +237,17 @@ public partial class MainWindow : Window
         RunCurrent();
     }
 
+    /// <summary>指标报表：不选表、不勾列，只勾"要什么数"和"按什么分"。</summary>
+    private void OnNewMetric(object sender, RoutedEventArgs e)
+    {
+        var src = CurrentSource();
+        if (src == null) { Status("先加一个数据源"); return; }
+
+        var win = new MetricWindow(src, TopUpFromDict(CurrentProfile(), src)) { Owner = this };
+        if (win.ShowDialog() != true || win.Result == null) return;
+        SaveNew(win.Result, null);
+    }
+
     private void OnNewTemplate(object sender, RoutedEventArgs e)
     {
         var win = new TemplateEditorWindow(CurrentSource(), CurrentProfile(), _schema);

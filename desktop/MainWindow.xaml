@@ -137,10 +137,16 @@
                         <StackPanel>
                             <Grid>
                                 <TextBlock Text="模板库" FontWeight="SemiBold" FontSize="14" Foreground="#0F172A" />
-                                <Button Content="＋ 新建" Click="OnNewTemplate" HorizontalAlignment="Right"
-                                        Padding="9,3" FontSize="11.5" Background="#EFF5FF" Foreground="#2563EB"
-                                        BorderBrush="#DBE7FF" Cursor="Hand"
-                                        ToolTip="用向导从表和列拼一张新报表，不用写 SQL" />
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="指标" Click="OnNewMetric" Padding="9,3" FontSize="11.5"
+                                            Background="#F0FDF4" Foreground="#16A34A" BorderBrush="#D7F2DF"
+                                            Cursor="Hand" Margin="0,0,6,0"
+                                            ToolTip="勾指标和维度出报表：报告量、阳性率、平均分钟…口径是定死的" />
+                                    <Button Content="＋ 新建" Click="OnNewTemplate" Padding="9,3" FontSize="11.5"
+                                            Background="#EFF5FF" Foreground="#2563EB"
+                                            BorderBrush="#DBE7FF" Cursor="Hand"
+                                            ToolTip="用向导从表和列拼一张新报表，不用写 SQL" />
+                                </StackPanel>
                             </Grid>
                             <TextBlock Text="点一个模板，按当前库的列直接出 SQL" Foreground="#94A3B8"
                                        FontSize="11" Margin="0,5,0,0" />
