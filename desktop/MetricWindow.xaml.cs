@@ -233,7 +233,9 @@ public partial class MetricWindow : Window
             ? "\n\n-- 下面这些字段还没映射，对应列会是空的：" + string.Join("、", miss)
             : "";
 
-        SqlPreview.Text = sql + warn;
+        SqlPreview.Text = sql + warn
+            + "\n\n-- 这一段带 :date_from / :date_to 是给程序跑的；直接粘到 PL/SQL Developer 会报"
+            + "\n-- ORA-01008（并非所有变量都已绑定）。要拿能直接跑的，点右下「复制可执行 SQL」。";
 
         // 名字自动给一个，人改过就不用管；没改就跟着勾选走。
         // 卡片位置窄，指标超过两个就只列前两个，免得标题被截成"报告量·阳性率(%…"
@@ -255,6 +257,41 @@ public partial class MetricWindow : Window
     }
 
     // ---------------- 保存 --------------
+
+    /// <summary>
+    /// 预览里是 :date_from / :date_to 绑定变量——粘进 PL/SQL Developer 直接执行会报
+    /// ORA-01008（并非所有变量都已绑定）。这里把日期换成字面量，拿出去就能跑。
+    /// </summary>
+    private void OnCopyRunnable(object sender, RoutedEventArgs e)
+    {
+        if (_builtSql.Trim().Length == 0)
+        {
+            MessageBox.Show(this, "先勾一个指标。", "提示");
+            return;
+        }
+
+        var provider = _profile?.Provider ?? _src?.Provider ?? DbProviders.Oracle;
+        var today = DateTime.Today;
+        var from = today.AddDays(-30);
+
+        var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["date_from"] = from.ToString("yyyy-MM-dd"),
+            ["date_to"] = today.ToString("yyyy-MM-dd")
+        };
+
+        try
+        {
+            var runnable = SqlPortable.ToRunnable(_builtSql, provider, values);
+            Clipboard.SetText(runnable);
+            HintText.Text = $"已复制可执行 SQL（{DbProviders.Label(provider)}）：日期 {from:yyyy-MM-dd} ~ {today:yyyy-MM-dd} " +
+                            "已写成字面量，粘进 PL/SQL Developer 按执行就能跑。改区间就改这两处日期。";
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "复制到剪贴板失败：" + ex.Message, "提示");
+        }
+    }
 
     private void OnSave(object sender, RoutedEventArgs e)
     {

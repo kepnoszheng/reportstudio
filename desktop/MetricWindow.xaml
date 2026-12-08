@@ -128,15 +128,20 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Grid.Column="0" Text="报表名称" Foreground="#475569" FontSize="12"
                        VerticalAlignment="Center" />
             <TextBox Grid.Column="1" x:Name="NameBox" Margin="8,0,12,0" Padding="7,5" FontSize="12"
                      BorderBrush="#E6EAF2" />
-            <Button Grid.Column="2" Content="取消" Click="OnCancel" Width="80" Padding="0,6"
+            <Button Grid.Column="2" Content="复制可执行 SQL" Click="OnCopyRunnable" Width="126" Padding="0,6"
+                    Margin="0,0,8,0" Background="#EEF3FB" BorderThickness="0" Cursor="Hand"
+                    Foreground="#2563EB"
+                    ToolTip="日期写成字面量，粘进 PL/SQL Developer 直接就能跑" />
+            <Button Grid.Column="3" Content="取消" Click="OnCancel" Width="80" Padding="0,6"
                     Margin="0,0,8,0" Background="#F1F5F9" BorderThickness="0" Cursor="Hand"
                     Foreground="#475569" />
-            <Button Grid.Column="3" Content="保存到我的报表" Click="OnSave" Width="130" Padding="0,6"
+            <Button Grid.Column="4" Content="保存到我的报表" Click="OnSave" Width="130" Padding="0,6"
                     Background="#2563EB" BorderThickness="0" Cursor="Hand" Foreground="White" />
         </Grid>
     </Grid>
