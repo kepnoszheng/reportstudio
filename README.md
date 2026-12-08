@@ -205,7 +205,7 @@ ReportStudio.exe --addsource="Oracle|User Id=..;Password=..;Data Source=host:152
 
 | 报错 | 意思 | 怎么办 |
 |---|---|---|
-| ORA-00942 | 表或视图不存在 | 表前缀没填（`RISF.`），或账号没这张表的权限 |
+| ORA-00942 | 表或视图不存在 | 八成是「用哪份映射」选成了演示库，SQL 里表名还是 `main.Report`；换成院内库那套，表名会变 `RISF.xxx` |
 | ORA-00904 | 字段名无效 | 字典和库里版本不一致，重新识别库结构 |
 | ORA-01745 | 绑定变量名不合法 | 参数撞保留字，把 `@from` 改成 `@date_from` |
 | ORA-00936 | 缺表达式 | SQL 里混进了别家数据库的函数，查方言 |
@@ -216,6 +216,11 @@ ReportStudio.exe --addsource="Oracle|User Id=..;Password=..;Data Source=host:152
 是绑定变量，程序执行时会自己喂值。PL/SQL Developer 单条执行没人给它赋值，所以报这个。
 要拿出去手动跑，点「复制可执行 SQL」，日期会写成 `TO_DATE('2026-11-08','YYYY-MM-DD')`，
 粘进去按执行就能出数；改了区间，改那两处日期即可。
+
+**ORA-00942 是怎么回事**：多半是映射选成了「演示库」。演示库是随程序带的 SQLite，表叫 `main.Report`；
+院内 Oracle 里根本没有这个 schema，粘过去当然找不到表。指标窗口的「用哪份映射」换成院内库那套
+（`RISF.ICNRIS_UIS_EXAM_BG`），表名会自动跟着变。程序现在会记住你上次选的那套，
+而且一旦选中演示库，预览顶上会标红、点「复制可执行 SQL」会先弹一次确认，免得又白跑一趟。
 
 ---
 

@@ -98,8 +98,20 @@ public partial class MetricWindow : Window
         _loading = true;
         MapCombo.ItemsSource = picks;
 
-        var sel = picks.FirstOrDefault(x => _profile != null && x.Profile.Id == _profile.Id)
-                  ?? picks.FirstOrDefault(x => x.Profile.SourceId == (_src?.Id ?? -1))
+        // 挑默认映射的顺序，每一步都是为了少踩 ORA-00942：
+        // 1 上次手动选的那套（人自己定过就别再猜）
+        // 2 主界面当前数据源对应的那套，前提是它不是演示库
+        // 3 不是 SQLite 的里面最近更新的一套（院内 Oracle 优先）
+        // 4 实在没有，才落到演示库
+        var lastId = UiStateStore.LastMetricProfileId;
+        var sel = picks.FirstOrDefault(x => x.Profile.Id == lastId)
+                  ?? picks.FirstOrDefault(x => _profile != null && x.Profile.Id == _profile.Id
+                                               && x.Profile.Provider != DbProviders.Sqlite)
+                  ?? picks.FirstOrDefault(x => x.Profile.SourceId == (_src?.Id ?? -1)
+                                               && x.Profile.Provider != DbProviders.Sqlite)
+                  ?? picks.Where(x => x.Profile.Provider != DbProviders.Sqlite)
+                          .OrderByDescending(x => x.Profile.UpdatedAt).FirstOrDefault()
+                  ?? picks.FirstOrDefault(x => _profile != null && x.Profile.Id == _profile.Id)
                   ?? picks.OrderByDescending(x => x.Profile.UpdatedAt).FirstOrDefault();
 
         if (sel != null)
@@ -107,6 +119,7 @@ public partial class MetricWindow : Window
             MapCombo.SelectedItem = sel;
             _profile = sel.Profile;
             ResultSourceId = sel.Profile.SourceId;
+            UiStateStore.LastMetricProfileId = sel.Profile.Id;
         }
         _loading = false;
 
@@ -129,7 +142,15 @@ public partial class MetricWindow : Window
         if (pick == null) return;
         _profile = pick.Profile;
         ResultSourceId = pick.Profile.SourceId;
+        UiStateStore.LastMetricProfileId = pick.Profile.Id;
         Rebuild();
+    }
+
+    /// <summary>这份映射是不是演示库（SQLite）——它的表名院内根本没有。</summary>
+    private bool IsDemoMap()
+    {
+        var p = _profile?.Provider ?? _src?.Provider ?? DbProviders.Sqlite;
+        return p == DbProviders.Sqlite;
     }
 
     private void OnEntityChanged(object sender, SelectionChangedEventArgs e) => Rebuild();
@@ -184,8 +205,9 @@ public partial class MetricWindow : Window
 
         var em = _profile?.Entity(ent);
         var tableNow = string.IsNullOrWhiteSpace(em?.Table) ? "（这份映射里还没绑表）" : em!.QualifiedTable;
-        TableText.Text = "落到 " + tableNow;
-        TableText.Foreground = string.IsNullOrWhiteSpace(em?.Table)
+        var bad = string.IsNullOrWhiteSpace(em?.Table) || IsDemoMap();
+        TableText.Text = "落到 " + tableNow + (IsDemoMap() ? "（演示库，院内没这张表）" : "");
+        TableText.Foreground = bad
             ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDC, 0x26, 0x26))
             : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8A, 0x96, 0xA8));
 
@@ -233,9 +255,19 @@ public partial class MetricWindow : Window
             ? "\n\n-- 下面这些字段还没映射，对应列会是空的：" + string.Join("、", miss)
             : "";
 
-        SqlPreview.Text = sql + warn
-            + "\n\n-- 这一段带 :date_from / :date_to 是给程序跑的；直接粘到 PL/SQL Developer 会报"
-            + "\n-- ORA-01008（并非所有变量都已绑定）。要拿能直接跑的，点右下「复制可执行 SQL」。";
+        // 演示库的表名（main.Report）和院内库（RISF.ICNRIS_UIS_EXAM_BG）完全是两回事，
+        // 这段粘到院内 Oracle 上必然是 ORA-00942，所以先在预览顶上把话说死。
+        var demo = IsDemoMap();
+        var demoHead = demo
+            ? "-- 【演示库】当前映射是演示库（SQLite），表名 main.Report / main.Doctor 院内 Oracle 上不存在，\n"
+              + "-- 直接执行会报 ORA-00942（表或视图不存在）。要拿去库里跑，先在上面「用哪份映射」里选院内库那套。\n\n"
+            : "";
+        var tail = demo
+            ? "\n\n-- 要把这段粘到院内库跑，得先换成院内库的映射，表名才会变成 RISF.ICNRIS_UIS_EXAM_BG。"
+            : "\n\n-- 这一段带 :date_from / :date_to 是给程序跑的；直接粘到 PL/SQL Developer 会报"
+              + "\n-- ORA-01008（并非所有变量都已绑定）。要拿能直接跑的，点右下「复制可执行 SQL」。";
+
+        SqlPreview.Text = demoHead + sql + warn + tail;
 
         // 名字自动给一个，人改过就不用管；没改就跟着勾选走。
         // 卡片位置窄，指标超过两个就只列前两个，免得标题被截成"报告量·阳性率(%…"
@@ -273,6 +305,24 @@ public partial class MetricWindow : Window
         var provider = _profile?.Provider ?? _src?.Provider ?? DbProviders.Oracle;
         var today = DateTime.Today;
         var from = today.AddDays(-30);
+
+        // 演示库的表名粘到院内库上一定是 ORA-00942，这一步先拦住，别让人再白跑一趟
+        if (IsDemoMap())
+        {
+            var ok = MessageBox.Show(this,
+                "现在选的是演示库（SQLite）的映射，SQL 里的表名是 main.Report、main.Doctor，"
+                + "院内 Oracle 上没有这两张表，粘到 PL/SQL 执行会报 ORA-00942（表或视图不存在）。\n\n"
+                + "正确做法：先在「用哪份映射」里选院内库那套（比如 #5 医院生产库 · RISF.ICNRIS_UIS_EXAM_BG），"
+                + "表名会自己变成 RISF.xxx，再点复制。\n\n"
+                + "仍要复制这份演示库的 SQL 吗？",
+                "这份 SQL 拿去院内库会报错",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (ok != MessageBoxResult.Yes)
+            {
+                HintText.Text = "已取消。请在「用哪份映射」里选院内库那套，表名变成 RISF.xxx 后再复制。";
+                return;
+            }
+        }
 
         var values = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
