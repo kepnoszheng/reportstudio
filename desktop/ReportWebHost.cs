@@ -110,8 +110,14 @@ public class ReportWebHost
         return port;
     }
 
-    /// <summary>把当前 SQL 发布成一个网页，返回可直接打开的地址。</summary>
-    public string Publish(string name, string sql, int sourceId, List<ReportParam> ps, string layoutJson = "")
+    /// <summary>
+    /// 把当前 SQL 发布成一个网页，返回可直接打开的地址。
+    /// values 是程序里此刻填好的参数（日期区间等）——必须带上，
+    /// 否则网页会退回参数默认值（比如"最近 30 天"），
+    /// 人明明在程序里看到 10 行、一进浏览器变成 0 行，还以为网页坏了。
+    /// </summary>
+    public string Publish(string name, string sql, int sourceId, List<ReportParam> ps,
+                          string layoutJson = "", IDictionary<string, string?>? values = null)
     {
         EnsureStarted();
         var id = Guid.NewGuid().ToString("N")[..10];
@@ -119,7 +125,14 @@ public class ReportWebHost
         {
             Id = id, Name = name, Sql = sql, SourceId = sourceId, Params = ps, LayoutJson = layoutJson
         };
-        return $"http://127.0.0.1:{Port}/r/{id}";
+
+        var q = values == null
+            ? ""
+            : string.Join("&", values
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
+                .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
+
+        return $"http://127.0.0.1:{Port}/r/{id}" + (q.Length > 0 ? "?" + q : "");
     }
 
     /// <summary>版式设计入口（列出已保存报表）。</summary>

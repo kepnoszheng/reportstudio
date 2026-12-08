@@ -743,7 +743,9 @@ public partial class MainWindow : Window
 
         try
         {
-            var url = _web.Publish(GuessTitle(sql), sql, src.Id, BuildParams(sql));
+            // 把程序里此刻填的日期带进链接，网页打开就是眼前这个结果
+            var values = _paramGetters.ToDictionary(g => g.Name, g => g.Get());
+            var url = _web.Publish(GuessTitle(sql), sql, src.Id, BuildParams(sql), "", values);
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             MetaText.Text = "已在浏览器打开：" + url;
         }
