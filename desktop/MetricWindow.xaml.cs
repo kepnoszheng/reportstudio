@@ -12,7 +12,8 @@ namespace ReportApp;
 public partial class MetricWindow : Window
 {
     private readonly DataSourceDef? _src;
-    private readonly MappingProfile? _profile;
+    private readonly List<MappingProfile> _profiles;
+    private MappingProfile? _profile;
 
     private List<MetricRow> _rows = new();
     private bool _loading;
@@ -21,11 +22,15 @@ public partial class MetricWindow : Window
 
     public ReportTemplate? Result { get; private set; }
 
-    public MetricWindow(DataSourceDef? src, MappingProfile? profile)
+    /// <summary>这张报表该跑在哪个数据源上——跟着选中的映射走，不是跟着主界面的下拉走。</summary>
+    public int ResultSourceId { get; private set; }
+
+    public MetricWindow(DataSourceDef? src, MappingProfile? profile, List<MappingProfile> profiles)
     {
         InitializeComponent();
         _src = src;
         _profile = profile;
+        _profiles = profiles;
         Loaded += (_, _) => LoadAll();
     }
 
@@ -60,6 +65,12 @@ public partial class MetricWindow : Window
         public string Display { get; init; } = "";
     }
 
+    private class MapPick
+    {
+        public MappingProfile Profile { get; init; } = new();
+        public string Display { get; init; } = "";
+    }
+
     // ---------------- 加载 --------------
 
     private bool HasTable(string entity)
@@ -70,16 +81,54 @@ public partial class MetricWindow : Window
 
     private void LoadAll()
     {
-        var entities = MetricLibrary.Entities();
-        EntityCombo.ItemsSource = entities;
+        // 映射下拉：这台机器上可能同时有演示库和院内库两套映射，
+        // 选哪套就决定 SQL 落到哪张表，不能靠"自动挑一个"蒙。
+        var picks = _profiles.Select(p =>
+        {
+            var rep = p.Entity("report")?.QualifiedTable;
+            var ex = p.Entity("exam")?.QualifiedTable;
+            var tables = string.Join(" / ", new[] { rep, ex }.Where(t => !string.IsNullOrWhiteSpace(t)));
+            return new MapPick
+            {
+                Profile = p,
+                Display = $"#{p.Id} {p.Name}" + (tables.Length > 0 ? $" · {tables}" : "")
+            };
+        }).ToList();
 
-        // 默认落到"报告记录"——报表问的基本都是报告量、阳性率这类；
-        // 报告实体没绑表（医院只有检查表）才退到检查记录。
+        _loading = true;
+        MapCombo.ItemsSource = picks;
+
+        var sel = picks.FirstOrDefault(x => _profile != null && x.Profile.Id == _profile.Id)
+                  ?? picks.FirstOrDefault(x => x.Profile.SourceId == (_src?.Id ?? -1))
+                  ?? picks.OrderByDescending(x => x.Profile.UpdatedAt).FirstOrDefault();
+
+        if (sel != null)
+        {
+            MapCombo.SelectedItem = sel;
+            _profile = sel.Profile;
+            ResultSourceId = sel.Profile.SourceId;
+        }
+        _loading = false;
+
+        var entities = MetricLibrary.Entities();
+        _loading = true;
+        EntityCombo.ItemsSource = entities;
         var best = entities.FirstOrDefault(e => e.Key == "report" && HasTable("report"))
                    ?? entities.FirstOrDefault(e => HasTable(e.Key))
                    ?? entities.FirstOrDefault();
-
         if (best != null) EntityCombo.SelectedItem = best;
+        _loading = false;
+
+        Rebuild();
+    }
+
+    private void OnMapChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading) return;
+        var pick = MapCombo.SelectedItem as MapPick;
+        if (pick == null) return;
+        _profile = pick.Profile;
+        ResultSourceId = pick.Profile.SourceId;
         Rebuild();
     }
 
@@ -132,6 +181,14 @@ public partial class MetricWindow : Window
             r.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MetricRow.On)) Build(); };
 
         MetricList.ItemsSource = _rows;
+
+        var em = _profile?.Entity(ent);
+        var tableNow = string.IsNullOrWhiteSpace(em?.Table) ? "（这份映射里还没绑表）" : em!.QualifiedTable;
+        TableText.Text = "落到 " + tableNow;
+        TableText.Foreground = string.IsNullOrWhiteSpace(em?.Table)
+            ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xDC, 0x26, 0x26))
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x8A, 0x96, 0xA8));
+
         _loading = false;
 
         HintText.Text = _profile == null
@@ -169,7 +226,7 @@ public partial class MetricWindow : Window
         var miss = new List<string>();
         var sql = _profile == null ? raw : SemanticCompiler.Compile(raw, _profile, miss);
 
-        sql = SqlPortable.ToBindStyle(sql, _src?.Provider ?? DbProviders.Sqlite);
+        sql = SqlPortable.ToBindStyle(sql, _profile?.Provider ?? _src?.Provider ?? DbProviders.Sqlite);
         _builtSql = sql;
 
         var warn = miss.Count > 0

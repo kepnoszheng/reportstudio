@@ -97,6 +97,33 @@ Expr = "ROUND(100.0 * SUM(CASE WHEN {report.positive_flag} = 1 THEN 1 ELSE 0 END
 
 ---
 
+## 报表到底落在哪张表
+
+同一台机器上可能同时存在演示库和院内库两套映射，所以"落到哪张表"必须能查、能选。
+
+指标窗口里有「用哪份映射」，选中就写清楚落到哪张表：
+
+![选映射](docs/images/metric-map.png)
+
+`#1 演示库 · main.Report / main.Exam` 是内置的 SQLite 假库；`#4 医院 RIS 生产库（拼音字段）· RISF.ICNRIS_UIS_EXAM / RISF.ICNRIS_UIS_EXAM_BG`
+才是院内真表。选哪个，生成的 SQL 里的 `FROM` 就是哪个。
+
+报表本身也记着自己在哪个库上建的：切了数据源再点它，会自动切回去，不会出现"报表是院内表、
+执行用演示库"这种对不上的情况。
+
+三条命令，排这类问题最快：
+
+```
+ReportStudio.exe --mappings    # 每套映射绑的是哪张表、字段齐不齐
+ReportStudio.exe --metricsql   # 每套映射生成的指标 SQL 到底落在哪张表
+ReportStudio.exe --repair      # 拿字典把缺的字段补一遍（只补缺的，不覆盖手调过的）
+```
+
+`--repair` 是现场常用的：把字典里"阴阳性""急诊"这类备注认回来，补进映射。
+实测把 RISF 那套从 28 个字段补到 31，阳性率就能算了。
+
+---
+
 ## 自己建一张报表
 
 「＋ 新建」进向导，三步，全程点选，不用打字写 SQL。

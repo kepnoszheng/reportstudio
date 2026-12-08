@@ -24,6 +24,9 @@ public partial class MainWindow : Window
     private bool _busy;
     private bool _sqlCollapsed;
 
+    /// <summary>正在为"点开一张报表"而切数据源，那一刻不要清屏。</summary>
+    private bool _switchForReport;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -230,10 +233,27 @@ public partial class MainWindow : Window
     /// <summary>点"我的报表"：直接用存下来的 SQL。</summary>
     private void ApplySaved(ReportDef d)
     {
+        // 报表是建在某一家库上的。现在下拉停在演示库、报表却是院内表，
+        // 就会出现"明明做好了、点开说表不存在"。所以先切回它自己的库。
+        var switchedTo = "";
+        if (d.SourceId > 0 && CurrentSource()?.Id != d.SourceId)
+        {
+            var target = _store.Sources().FirstOrDefault(s => s.Id == d.SourceId);
+            if (target != null && !ReferenceEquals(SourceCombo.SelectedItem, target))
+            {
+                _switchForReport = true;
+                SourceCombo.SelectedItem = target;
+                _switchForReport = false;
+                switchedTo = target.Name;
+            }
+        }
+
         _current = d;
         TitleText.Text = d.Name;
         SqlBox.Text = d.SqlText;
-        Status($"{d.Name} · 这是你做好的报表，SQL 在下面可以改");
+        Status(switchedTo.Length > 0
+            ? $"{d.Name} · 这张建在「{switchedTo}」上，已切过去，SQL 可以直接跑"
+            : $"{d.Name} · 这是你做好的报表，SQL 在下面可以改");
         RunCurrent();
     }
 
@@ -243,9 +263,9 @@ public partial class MainWindow : Window
         var src = CurrentSource();
         if (src == null) { Status("先加一个数据源"); return; }
 
-        var win = new MetricWindow(src, TopUpFromDict(CurrentProfile(), src)) { Owner = this };
+        var win = new MetricWindow(src, TopUpFromDict(CurrentProfile(), src), _mappings.All()) { Owner = this };
         if (win.ShowDialog() != true || win.Result == null) return;
-        SaveNew(win.Result, null);
+        SaveNew(win.Result, null, win.ResultSourceId);
     }
 
     private void OnNewTemplate(object sender, RoutedEventArgs e)
@@ -256,7 +276,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>存成"我的报表"，顺手把它怎么建下来的（列配置）也存一份。</summary>
-    private void SaveNew(ReportTemplate r, TemplateEditorWindow.EditorSpec? spec)
+    private void SaveNew(ReportTemplate r, TemplateEditorWindow.EditorSpec? spec, int sourceId = 0)
     {
         var def = new ReportDef
         {
@@ -265,7 +285,8 @@ public partial class MainWindow : Window
             Category = r.Category,
             Description = r.Description,
             SqlText = r.SqlText,
-            SourceId = CurrentSource()?.Id ?? 0
+            // 报表记牢自己建在哪个库上：切了库再点它，自动切回去
+            SourceId = sourceId > 0 ? sourceId : (CurrentSource()?.Id ?? 0)
         };
         try
         {
@@ -369,7 +390,10 @@ public partial class MainWindow : Window
     {
         var src = CurrentSource();
         if (src == null) return null;
-        return _mappings.All().FirstOrDefault(p => p.SourceId == src.Id) ?? _mappings.All().FirstOrDefault();
+
+        // 只认这个库自己的映射。以前这里会给个"随便挑一个"的兜底，
+        // 结果在演示库上点报表，SQL 里写的却是院内表（或反过来），报错还查不出原因。
+        return _mappings.All().FirstOrDefault(p => p.SourceId == src.Id);
     }
 
     /// <summary>存着的映射可能是几天前认的，字典改过就落后了。提问前顺手补齐缺的字段。</summary>
@@ -1067,6 +1091,8 @@ public partial class MainWindow : Window
 
     private void OnSourceChanged(object sender, SelectionChangedEventArgs e)
     {
+        if (_switchForReport) return;   // 为打开某张报表而切的源，交给 ApplySaved 继续
+
         // 换库时清掉结果，避免看着上一家的数字误判
         ResultGrid.ItemsSource = null;
         ResultGrid.Columns.Clear();

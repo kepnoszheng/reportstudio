@@ -24,6 +24,27 @@ public partial class App : Application
             return;
         }
 
+        // 排"用了哪张表"：--mappings
+        if (e.Args.Any(a => a.Equals("--mappings", StringComparison.OrdinalIgnoreCase)))
+        {
+            Task.Run(() => Environment.Exit(CliTools.DumpMappings()));
+            return;
+        }
+
+        // 每份映射各出一次指标 SQL：--metricsql
+        if (e.Args.Any(a => a.Equals("--metricsql", StringComparison.OrdinalIgnoreCase)))
+        {
+            Task.Run(() => Environment.Exit(CliTools.MetricSql()));
+            return;
+        }
+
+        // 按字典补齐所有映射的缺字段：--repair
+        if (e.Args.Any(a => a.Equals("--repair", StringComparison.OrdinalIgnoreCase)))
+        {
+            Task.Run(() => Environment.Exit(CliTools.Repair()));
+            return;
+        }
+
         base.OnStartup(e);
         new MainWindow().Show();
     }
