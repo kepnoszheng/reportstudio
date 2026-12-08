@@ -17,7 +17,7 @@ public static class LayoutRenderer
                     font-size:12.5px; box-sizing:border-box; }
         .rb-sheet.p { width:794px; padding:38px 42px; margin:0 auto; box-shadow:0 1px 3px rgba(15,23,42,.08); }
         .rb-sheet.l { width:1123px; padding:34px 40px; margin:0 auto; box-shadow:0 1px 3px rgba(15,23,42,.08); }
-        .rb-sheet.flat { width:auto; padding:0; margin:0; box-shadow:none; }
+        .rb-sheet.flat { width:fit-content; max-width:100%; margin:0 auto; padding:0; box-shadow:none; }
         .rb-head { position:relative; margin-bottom:14px; text-align:center; }
         .rb-title { font-size:19px; font-weight:700; letter-spacing:.5px; }
         .rb-sub { font-size:11.5px; color:#6B7280; margin-top:6px; }
@@ -256,7 +256,7 @@ public static class LayoutRenderer
             else if (c.Summary == "sum") text = Num(sums[i], c);
             else if (c.Summary == "avg" && counts[i] > 0) text = Num(sums[i] / counts[i], c);
 
-            sb.Append("<td style='text-align:").Append(first ? "left" : a).Append("'>").Append(Enc(text)).Append("</td>");
+            sb.Append("<td style='text-align:").Append(first ? "center" : a).Append("'>").Append(Enc(text)).Append("</td>");
             first = false;
         }
         sb.Append("</tr></tfoot>");
@@ -310,7 +310,12 @@ public static class LayoutRenderer
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.Ordinal);
 
-    private static string NormalizeAlign(string? a) => a is "left" or "center" or "right" ? a : "left";
+    /// <summary>
+    /// 一律居中。表头、数据、合计都居中——这是拿来现场看的报表，
+    /// 数字右对齐那种排版在这台机器上看着"甩到角上"，不如统一居中干净。
+    /// Align 字段还留着（版式 JSON 里存着），渲染时不再按它分左右。
+    /// </summary>
+    private static string NormalizeAlign(string? a) => "center";
 
     /// <summary>副标题/右上角里的占位符：{{from}} {{to}} {{now}} {{rows}}</summary>
     private static string Expand(string? text, IReadOnlyDictionary<string, string?>? ps, ReportResult r)

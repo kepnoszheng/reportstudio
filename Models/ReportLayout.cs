@@ -96,7 +96,7 @@ public class ReportLayout
             {
                 Field = name,
                 Title = name,
-                Align = numeric ? "right" : "left",
+                Align = "center",
                 // 比率类本来就算成百分数（×100），默认带上 % 和一位小数；平均值保留一位
                 Format = isRate || isAvg ? "n1" : "",
                 Suffix = isRate ? "%" : "",
