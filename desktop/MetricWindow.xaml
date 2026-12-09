@@ -56,6 +56,16 @@
                     <TextBlock x:Name="TableText" Foreground="#8A96A8" FontSize="10.5"
                                VerticalAlignment="Center" Margin="10,0,0,0" />
                 </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <TextBlock Text="只看科室" Foreground="#475569" FontSize="12" VerticalAlignment="Center" />
+                    <TextBox x:Name="DeptBox" Width="170" Margin="8,0,0,0" Padding="6,4" FontSize="12"
+                             BorderBrush="#E5E9F0" TextChanged="OnDeptChanged" />
+                    <TextBlock Text="填科室名，如 超声科、CT室；留空 = 全院"
+                               Foreground="#9AA6B6" FontSize="10.5"
+                               VerticalAlignment="Center" Margin="10,0,0,0" />
+                </StackPanel>
+                <TextBlock x:Name="DeptNote" Margin="0,5,0,0" FontSize="10.5" Foreground="#B45309"
+                           TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>
         </Border>
 

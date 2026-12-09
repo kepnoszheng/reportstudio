@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -61,7 +62,9 @@ public class ReportWebHost
             try
             {
                 var builder = WebApplication.CreateSlimBuilder();
-                builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+                // 绑 0.0.0.0 而不是 127.0.0.1：只有绑回环地址时，同一局域网里的
+                // 护士站、主任电脑都连不上，链接发给别人一律打不开。
+                builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
                 builder.Logging.ClearProviders();
 
                 var app = builder.Build();
@@ -126,6 +129,41 @@ public class ReportWebHost
     }
 
     /// <summary>
+    /// 本机的局域网地址。链接里用它拼，别用 127.0.0.1——那个地址出了这台机器就不通。
+    /// 优先挑有默认网关的那张网卡（有线上网/无线都算），拿不到再退回回环地址。
+    /// </summary>
+    public static string LanIp()
+    {
+        try
+        {
+            var fallback = "";
+            foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+                var props = ni.GetIPProperties();
+                foreach (var ua in props.UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                    var ip = ua.Address.ToString();
+                    if (ip.StartsWith("127.") || ip.StartsWith("169.254.")) continue;
+                    if (props.GatewayAddresses.Count > 0) return ip;
+                    if (fallback.Length == 0) fallback = ip;
+                }
+            }
+            return fallback.Length > 0 ? fallback : "127.0.0.1";
+        }
+        catch
+        {
+            return "127.0.0.1";
+        }
+    }
+
+    /// <summary>这台机器的服务根地址，局域网内可用。</summary>
+    private string Base => $"http://{LanIp()}:{Port}";
+
+    /// <summary>
     /// 把当前 SQL 发布成一个网页，返回可直接打开的地址。
     /// values 是程序里此刻填好的参数（日期区间等）——必须带上，
     /// 否则网页会退回参数默认值（比如"最近 30 天"），
@@ -147,24 +185,24 @@ public class ReportWebHost
                 .Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
                 .Select(kv => Uri.EscapeDataString(kv.Key) + "=" + Uri.EscapeDataString(kv.Value!)));
 
-        return $"http://127.0.0.1:{Port}/r/{id}" + (q.Length > 0 ? "?" + q : "");
+        return $"{Base}/r/{id}" + (q.Length > 0 ? "?" + q : "");
     }
 
     /// <summary>版式设计入口（列出已保存报表）。</summary>
     public string DesignIndexUrl()
     {
         EnsureStarted();
-        return $"http://127.0.0.1:{Port}/designs";
+        return $"{Base}/designs";
     }
 
     /// <summary>直接打开某张报表的版式设计页。</summary>
     public string DesignUrl(int reportId)
     {
         EnsureStarted();
-        return $"http://127.0.0.1:{Port}/design/{reportId}";
+        return $"{Base}/design/{reportId}";
     }
 
-    public string Url => $"http://127.0.0.1:{Port}";
+    public string Url => Base;
 
     // ---------------- 渲染 ----------------
 

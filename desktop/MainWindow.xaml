@@ -196,6 +196,9 @@
                         <Button Content="复制可执行 SQL" Click="OnCopyRunSql" Margin="8,0,0,0"
                                 Style="{StaticResource GhostBtn}"
                                 ToolTip="日期换成字面量、绑定变量改成目标库写法，可直接贴进 PL/SQL Developer" />
+                        <Button Content="复制链接" Click="OnCopyLink" Margin="8,0,0,0"
+                                Style="{StaticResource GhostBtn}"
+                                ToolTip="复制局域网地址，发给同事/护士站，他们在自己电脑上就能打开" />
                         <Button Content="在浏览器打开" Click="OnOpenBrowser" Margin="8,0,0,0"
                                 Style="{StaticResource PrimaryBtn}" />
                     </StackPanel>

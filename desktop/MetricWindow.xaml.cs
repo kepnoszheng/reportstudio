@@ -226,6 +226,23 @@ public partial class MetricWindow : Window
 
     private void OnMetricToggle(object sender, RoutedEventArgs e) => Build();
 
+    /// <summary>科室输入框改动就重拼 SQL（手打科室名，不会触发 SelectionChanged）。</summary>
+    private void OnDeptChanged(object sender, TextChangedEventArgs e) => Build();
+
+    /// <summary>报告实体看报告科室，检查实体看申请科室。</summary>
+    private static string DeptSlotFor(string ent) => ent == "report" ? "report_dept" : "apply_dept";
+
+    /// <summary>这份映射里到底有没有科室字段。没有就不加条件，否则出来的报表恒为 0 行。</summary>
+    private bool HasDeptField(string ent)
+    {
+        try
+        {
+            var em = _profile?.Entity(ent);
+            return em != null && !string.IsNullOrWhiteSpace(em.Expr(DeptSlotFor(ent)));
+        }
+        catch { return false; }
+    }
+
     private void Build()
     {
         if (_loading || SqlPreview == null) return;
@@ -244,7 +261,25 @@ public partial class MetricWindow : Window
             return;
         }
 
-        var raw = MetricLibrary.Build(ent, dim, chosen, time.Field);
+        var dept = (DeptBox?.Text ?? "").Trim();
+        var hasDept = HasDeptField(ent);
+        var useDept = dept.Length > 0 && hasDept;
+
+        // 缺科室字段时不要闷声不加条件——人填了科室、数字却没变，还以为是筛选坏了
+        if (dept.Length > 0 && !hasDept)
+        {
+            DeptNote.Text = ent == "report"
+                ? "这套映射的报告表里没有「报告科室」字段（院内 ICNRIS_UIS_EXAM_BG 确实没有，科室在检查表上），"
+                  + "所以这个条件不会生效。要按科室统计，请把「统计对象」换成「检查记录」。"
+                : "这套映射里没有「申请科室」字段，这个条件不会生效。要按科室统计，检查映射里补上科室字段。";
+            DeptNote.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DeptNote.Visibility = Visibility.Collapsed;
+        }
+
+        var raw = MetricLibrary.Build(ent, dim, chosen, time.Field, useDept ? DeptSlotFor(ent) : null);
         var miss = new List<string>();
         var sql = _profile == null ? raw : SemanticCompiler.Compile(raw, _profile, miss);
 
@@ -329,6 +364,8 @@ public partial class MetricWindow : Window
             ["date_from"] = from.ToString("yyyy-MM-dd"),
             ["date_to"] = today.ToString("yyyy-MM-dd")
         };
+        var dept = (DeptBox?.Text ?? "").Trim();
+        if (dept.Length > 0) values["dept"] = dept;
 
         try
         {
@@ -356,6 +393,18 @@ public partial class MetricWindow : Window
         var chosen = _rows.Where(r => r.On).Select(r => r.Def).ToList();
         var dim = (DimCombo.SelectedItem as DimPick)?.Def;
 
+        var dept = (DeptBox?.Text ?? "").Trim();
+
+        var ps = new List<ReportParam>
+        {
+            new() { Name = "date_from", Label = "开始日期", Type = "date", Default = "-30" },
+            new() { Name = "date_to", Label = "结束日期", Type = "date", Default = "today" }
+        };
+        // 定了科室就把科室写成参数默认值：重新打开这张报表时，
+        // 参数条上的科室框会自己填回来，不会悄悄变回"全院"。
+        if (dept.Length > 0 && SqlSafety.ExtractParams(_builtSql).Any(n => n.Equals("dept", StringComparison.OrdinalIgnoreCase)))
+            ps.Add(new() { Name = "dept", Label = "只看科室", Type = "text", Default = dept });
+
         Result = new ReportTemplate
         {
             Code = "met-" + DateTime.Now.ToString("yyyyMMddHHmmssfff"),
@@ -364,11 +413,7 @@ public partial class MetricWindow : Window
             Description = "指标：" + string.Join("、", chosen.Select(m => m.Label))
                           + (dim != null ? "；" + dim.Label : "；总计"),
             SqlText = _builtSql,
-            Params = new List<ReportParam>
-            {
-                new() { Name = "date_from", Label = "开始日期", Type = "date", Default = "-30" },
-                new() { Name = "date_to", Label = "结束日期", Type = "date", Default = "today" }
-            }
+            Params = ps
         };
         DialogResult = true;
     }

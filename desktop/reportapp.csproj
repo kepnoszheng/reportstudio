@@ -8,7 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>ReportStudio</AssemblyName>
     <RootNamespace>ReportApp</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.2.0</Version>
     <Product>ReportStudio 报表工坊</Product>
   </PropertyGroup>
 

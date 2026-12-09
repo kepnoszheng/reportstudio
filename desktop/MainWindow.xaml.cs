@@ -100,14 +100,19 @@ public partial class MainWindow : Window
         // 自己做的排前面：这才是他天天要用的；内置的当参考
         foreach (var d in _store.Reports())
         {
-            if (kw.Length > 0 && !d.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)) continue;
+            // 名字、说明、分类都参与搜索——"阳性率""超声"这种词常写在说明里
+            if (kw.Length > 0
+                && !d.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                && !(d.Description ?? "").Contains(kw, StringComparison.OrdinalIgnoreCase)
+                && !(d.Category ?? "").Contains(kw, StringComparison.OrdinalIgnoreCase)) continue;
             TemplateList.Children.Add(Card(d.Name, d.Category,
                 string.IsNullOrWhiteSpace(d.Description) ? "自己做的报表" : d.Description,
                 "我的", () => ApplySaved(d),
                 new (string Text, Action Act)[]
                 {
                     ("复制这张，改几个字段", () => OnCloneReport(d)),
-                    ("复制成新的一张（原样）", () => OnDuplicate(d))
+                    ("复制成新的一张（原样）", () => OnDuplicate(d)),
+                    ("删除这张", () => OnDeleteReport(d))
                 }));
         }
 
@@ -306,6 +311,14 @@ public partial class MainWindow : Window
             }
         }
 
+        // 报表里定死的文本参数（比如"只看超声科"）要把默认值带回参数条，
+        // 否则打开这张报表时科室框是空的，等于悄悄从"超声科"变成"全院"，数字对不上
+        _textDefaults.Clear();
+        foreach (var p in _store.Params(d))
+            if (!string.Equals(p.Type, "date", StringComparison.OrdinalIgnoreCase)
+                && !string.IsNullOrWhiteSpace(p.Default))
+                _textDefaults[p.Name] = p.Default!;
+
         _current = d;
         TitleText.Text = d.Name;
         SqlBox.Text = d.SqlText;
@@ -335,10 +348,27 @@ public partial class MainWindow : Window
         SaveNew(win.Result, win.ResultSpec);
     }
 
+    /// <summary>
+    /// 要存进库的参数清单：以 SQL 里真正用到的参数为准，
+    /// 但报表里定下的文本默认值（比如「只看超声科」）要留下来——
+    /// 否则下回打开这张报表，科室框是空的，等于悄悄从超声科变回全院。
+    /// </summary>
+    private string BakedParams(ReportTemplate r)
+    {
+        var ps = BuildParams(r.SqlText);
+        foreach (var p in r.Params)
+        {
+            if (string.Equals(p.Type, "date", StringComparison.OrdinalIgnoreCase)) continue;
+            if (string.IsNullOrWhiteSpace(p.Default)) continue;
+            var hit = ps.FirstOrDefault(x => string.Equals(x.Name, p.Name, StringComparison.OrdinalIgnoreCase));
+            if (hit != null) { hit.Label = p.Label; hit.Default = p.Default; }
+        }
+        return _store.ParamsJson(ps);
+    }
+
     /// <summary>存成"我的报表"，顺手把它怎么建下来的（列配置）也存一份。</summary>
     private void SaveNew(ReportTemplate r, TemplateEditorWindow.EditorSpec? spec, int sourceId = 0)
-    {
-        var def = new ReportDef
+    {        var def = new ReportDef
         {
             Code = r.Code,
             Name = r.Name,
@@ -346,7 +376,8 @@ public partial class MainWindow : Window
             Description = r.Description,
             SqlText = r.SqlText,
             // 报表记牢自己建在哪个库上：切了库再点它，自动切回去
-            SourceId = sourceId > 0 ? sourceId : (CurrentSource()?.Id ?? 0)
+            SourceId = sourceId > 0 ? sourceId : (CurrentSource()?.Id ?? 0),
+            ParamJson = BakedParams(r)
         };
         try
         {
@@ -404,6 +435,35 @@ public partial class MainWindow : Window
         };
         if (spec != null) { spec.Name = copy.Name; }
         SaveNew(copy, spec);
+    }
+
+    /// <summary>删除自己做的报表：SQL、版式、列配置一起删。内置模板不给删。</summary>
+    private void OnDeleteReport(ReportDef d)
+    {
+        var r = MessageBox.Show(this,
+            $"删掉「{d.Name}」？\n\nSQL、版式、列配置一起删，删完找不回来。",
+            "删除报表", MessageBoxButton.OKCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel);
+        if (r != MessageBoxResult.OK) return;
+
+        _store.Delete(d.Id);
+        TemplateSpecStore.Delete(d.Id);
+
+        // 正在看的就是这张：把结果区一起清掉，别留着一张已经不在的报表的数字
+        if (_current != null && _current.Id == d.Id)
+        {
+            _current = null;
+            SqlBox.Clear();
+            ResultGrid.ItemsSource = null;
+            ResultGrid.Columns.Clear();
+            EmptyHint.Visibility = Visibility.Visible;
+            ParamBar.Visibility = Visibility.Collapsed;
+            _paramGetters.Clear();
+            TitleText.Text = "从左边选一个报表模板";
+            MetaText.Text = "还没有执行";
+        }
+
+        BuildTemplateCards();
+        Status($"已删除「{d.Name}」");
     }
 
     /// <summary>把内置模板编译成这个库的真 SQL，冻结成一张自己的报表。</summary>
@@ -508,6 +568,9 @@ public partial class MainWindow : Window
 
     private readonly List<(string Name, Func<string?> Get)> _paramGetters = new();
     private string _paramSignature = "";
+
+    /// <summary>报表里存下来的文本参数默认值（科室等），打开报表时喂给参数条。</summary>
+    private readonly Dictionary<string, string> _textDefaults = new();
     private DatePicker? _fromPicker;
     private DatePicker? _toPicker;
 
@@ -574,7 +637,10 @@ public partial class MainWindow : Window
                     Width = 110,
                     FontSize = 12,
                     Padding = new Thickness(6, 4, 6, 4),
-                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE9, 0xF0))
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE9, 0xF0)),
+                    Text = _textDefaults.TryGetValue(d.Name, out var dv)
+                        ? dv
+                        : (d.Default ?? "")
                 };
                 box.Children.Add(tb);
                 _paramGetters.Add((d.Name, () => tb.Text.Trim().Length == 0 ? null : tb.Text.Trim()));
@@ -795,21 +861,31 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnOpenBrowser(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 把眼前这个结果发布成网页，返回可直接打开的地址。
+    /// 标题优先用这张报表存的名字（医生一看就知道统计啥），SQL 被改过才按内容重新猜。
+    /// 参数值也要带上，否则网页会退回默认区间（比如"最近 30 天"），
+    /// 程序里看到 10 行、一进浏览器变成 0 行。
+    /// </summary>
+    private string? BuildShareUrl()
     {
         var src = CurrentSource();
         var sql = SqlBox.Text.Trim();
-        if (src == null || sql.Length == 0) { MetaText.Text = "先有 SQL"; return; }
+        if (src == null || sql.Length == 0) return null;
+
+        var title = _current != null && _current.SqlText.Trim() == sql ? _current.Name : GuessTitle(sql);
+        var values = _paramGetters.ToDictionary(g => g.Name, g => g.Get());
+        return _web.Publish(title, sql, src.Id, BuildParams(sql), "", values);
+    }
+
+    private void OnOpenBrowser(object sender, RoutedEventArgs e)
+    {
+        if (SqlBox.Text.Trim().Length == 0 || CurrentSource() == null) { MetaText.Text = "先有 SQL"; return; }
 
         try
         {
-            // 标题优先用这张报表存的名字（医生一看就知道统计啥），
-            // SQL 被改过才按内容重新猜
-            var title = _current != null && _current.SqlText.Trim() == sql ? _current.Name : GuessTitle(sql);
-
-            // 把程序里此刻填的日期带进链接，网页打开就是眼前这个结果
-            var values = _paramGetters.ToDictionary(g => g.Name, g => g.Get());
-            var url = _web.Publish(title, sql, src.Id, BuildParams(sql), "", values);
+            var url = BuildShareUrl();
+            if (url == null) { MetaText.Text = "先有 SQL"; return; }
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
             MetaText.Text = "已在浏览器打开：" + url;
         }
@@ -818,6 +894,27 @@ public partial class MainWindow : Window
             MetaText.Text = "打开失败：" + ex.Message;
             MessageBox.Show(this, "本地网页服务启动失败：\n" + ex.Message +
                                   "\n\n如果是安全软件拦截，允许本程序监听本机端口即可。", "提示");
+        }
+    }
+
+    /// <summary>复制链接——发给同办公室的人或护士站，他们在自己电脑上打开。</summary>
+    private void OnCopyLink(object sender, RoutedEventArgs e)
+    {
+        if (SqlBox.Text.Trim().Length == 0 || CurrentSource() == null) { MetaText.Text = "先有 SQL"; return; }
+
+        try
+        {
+            var url = BuildShareUrl();
+            if (url == null) { MetaText.Text = "先有 SQL"; return; }
+
+            Clipboard.SetText(url);
+            MetaText.Text = "链接已复制：" + url +
+                            "\n同一局域网的人都能直接打开；程序关掉服务就停，链接随之失效。";
+        }
+        catch (Exception ex)
+        {
+            MetaText.Text = "复制失败：" + ex.Message;
+            MessageBox.Show(this, "复制链接失败：\n" + ex.Message, "提示");
         }
     }
 

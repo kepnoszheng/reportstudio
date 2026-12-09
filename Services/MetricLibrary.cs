@@ -146,7 +146,8 @@ public static class MetricLibrary
         LogicalModel.Entities.Where(e => AllMetrics.Any(m => m.Entity == e.Key)).ToList();
 
     /// <summary>拼 SQL。带 {实体.字段} 占位，编译交给 SemanticCompiler。</summary>
-    public static string Build(string entity, DimDef? dim, IEnumerable<MetricDef> metrics, string timeField)
+    public static string Build(string entity, DimDef? dim, IEnumerable<MetricDef> metrics, string timeField,
+                               string? deptSlot = null)
     {
         var list = metrics.ToList();
         if (list.Count == 0) return "";
@@ -161,6 +162,11 @@ public static class MetricLibrary
         sb.AppendLine($"FROM {{{entity}}}");
         sb.AppendLine($"WHERE {{{entity}.{timeField}}} >= @date_from");
         sb.AppendLine($"  AND {{{entity}.{timeField}}} <= @date_to");
+
+        // 只看某个科室：deptSlot 由调用方给（报告实体用 report_dept，检查实体用 apply_dept），
+        // 没给就不加这个条件——映射里没有科室列时硬加会让整张报表恒为空。
+        if (!string.IsNullOrWhiteSpace(deptSlot))
+            sb.AppendLine($"  AND {{{entity}.{deptSlot}}} = @dept");
 
         if (dim != null)
         {
