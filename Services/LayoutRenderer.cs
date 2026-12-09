@@ -17,7 +17,10 @@ public static class LayoutRenderer
                     font-size:12.5px; box-sizing:border-box; }
         .rb-sheet.p { width:794px; padding:38px 42px; margin:0 auto; box-shadow:0 1px 3px rgba(15,23,42,.08); }
         .rb-sheet.l { width:1123px; padding:34px 40px; margin:0 auto; box-shadow:0 1px 3px rgba(15,23,42,.08); }
-        .rb-sheet.flat { width:fit-content; max-width:100%; margin:0 auto; padding:0; box-shadow:none; }
+        /* 报表块跟着内容走，不铺满整屏（两列铺满会变成各占 50%，数字被甩到角上）。
+           用 inline-block 收缩宽度、父级居中——这套写法 IE11 也认，fit-content 它不认。 */
+        .rb-sheet.flat { display:inline-block; vertical-align:top; width:auto; max-width:100%; padding:0;
+                         margin:0; box-shadow:none; text-align:center; }
         .rb-head { position:relative; margin-bottom:14px; text-align:center; }
         .rb-title { font-size:19px; font-weight:700; letter-spacing:.5px; }
         .rb-sub { font-size:11.5px; color:#6B7280; margin-top:6px; }
@@ -38,8 +41,10 @@ public static class LayoutRenderer
         table.rb tfoot td { background:#F1F5F9; font-weight:700; }
         .rb-idx { color:#9CA3AF; }
         .rb-empty { color:#9CA3AF; font-size:12px; }
-        .rb-foot { margin-top:16px; font-size:11px; color:#4B5563; display:flex; justify-content:space-between; gap:16px; }
-        .rb-foot .sign { white-space:pre-wrap; }
+        /* 页脚两栏用 float，不用 flex —— IE11 里 flex 会把签名和备注叠一起 */
+        .rb-foot { margin-top:16px; font-size:11px; color:#4B5563; overflow:hidden; }
+        .rb-foot .sign { float:left; white-space:pre-wrap; max-width:68%; }
+        .rb-foot .note { float:right; text-align:right; }
         .rb-note { margin-top:6px; font-size:10.5px; color:#9CA3AF; }
         """;
 
@@ -89,7 +94,7 @@ public static class LayoutRenderer
         if (!string.IsNullOrWhiteSpace(l.SignText) || !string.IsNullOrWhiteSpace(l.FooterNote))
         {
             sb.Append("<div class='rb-foot'><div class='sign'>").Append(Enc(l.SignText)).Append("</div>");
-            sb.Append("<div>").Append(Enc(l.FooterNote)).Append("</div></div>");
+            sb.Append("<div class='note'>").Append(Enc(l.FooterNote)).Append("</div></div>");
         }
 
         return sb.ToString();

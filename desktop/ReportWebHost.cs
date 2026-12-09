@@ -72,7 +72,15 @@ public class ReportWebHost
 
                 // 版式设计器
                 app.MapGet("/designs", () => Results.Content(DesignListHtml(), "text/html; charset=utf-8"));
-                app.MapGet("/design/{id}", (string id) => Results.Content(DesignPageHtml(id), "text/html; charset=utf-8"));
+                // 版式设计器用了新浏览器才有的能力，IE 里直接白屏；给它一句人话，别让人对着白屏猜
+                app.MapGet("/design/{id}", (string id, HttpRequest req) =>
+                    IsIe(req)
+                        ? Results.Content(Shell("版式设计要换浏览器打开",
+                            "<p class='muted'>改标题、列宽、合计这些用的是新版浏览器的能力，IE 打不开这一页。"
+                            + "看报表、改日期查询、导出 Excel、打印出 PDF 在 IE 里都能正常用；"
+                            + "要改版式，请用 Chrome 或 Edge 打开同一个链接。</p>"),
+                            "text/html; charset=utf-8")
+                        : Results.Content(DesignPageHtml(id), "text/html; charset=utf-8"));
                 app.MapPost("/design/{id}/preview", async (string id, HttpRequest req) =>
                 {
                     using var reader = new StreamReader(req.Body, Encoding.UTF8);
@@ -99,6 +107,13 @@ public class ReportWebHost
         }
 
         if (_app == null) throw new BusinessException("本地网页服务启动失败，可能被安全软件拦了。");
+    }
+
+    /// <summary>这台机器上是不是 IE（含 IE 内核的壳浏览器）。</summary>
+    private static bool IsIe(HttpRequest req)
+    {
+        var ua = req.Headers.UserAgent.ToString().ToLowerInvariant();
+        return ua.Contains("msie") || ua.Contains("trident");
     }
 
     private static int FreePort()
@@ -220,7 +235,10 @@ public class ReportWebHost
             sb.Append("<label>").Append(WebUtility.HtmlEncode(p.Label.Length > 0 ? p.Label : p.Name)).Append("</label>");
             sb.Append("<input type='").Append(p.Type == "date" ? "date" : "text")
               .Append("' name='").Append(WebUtility.HtmlEncode(p.Name))
-              .Append("' value='").Append(WebUtility.HtmlEncode(cur)).Append("' />");
+              .Append("' value='").Append(WebUtility.HtmlEncode(cur))
+              // IE 不弹日历，把格式写在 placeholder 上，手输 2026-11-08 就行
+              .Append(p.Type == "date" ? "' placeholder='2026-11-08'" : "'")
+              .Append(" />");
         }
         sb.Append("<button type='submit' class='btn'>查询</button>");
         sb.Append("<a class='btn ghost' href='/r/").Append(id).Append("/csv?").Append(req.QueryString.Value?.TrimStart('?')).Append("'>导出 Excel(CSV)</a>");
@@ -240,17 +258,18 @@ public class ReportWebHost
               .Append(r.ElapsedMs).Append(" ms")
               .Append(r.Truncated ? "（已截断至 5000 行）" : "").Append("</div>");
 
-            sb.Append("<div class='paper rb-sheet flat'>")
+            // 报表块是 inline-block，要靠外层 text-align:center 才居中（IE 不认 fit-content / margin:auto 那套）
+            sb.Append("<div class='paperwrap'><div class='paper rb-sheet flat'>")
               .Append(LayoutRenderer.Fragment(r, layout, hit.Name, used))
-              .Append("</div>");
+              .Append("</div></div>");
         }
         catch (Exception ex)
         {
             sb.Append("<div class='err'>查询失败：").Append(WebUtility.HtmlEncode(ex.Message)).Append("</div>");
         }
 
-        sb.Append("<details class='sql'><summary>看这条报表的 SQL</summary><pre>")
-          .Append(WebUtility.HtmlEncode(hit.Sql)).Append("</pre></details>");
+        sb.Append("<div class='sql'><a href='javascript:void(0)' onclick='rbToggleSql(this)'>看这条报表的 SQL</a><pre>")
+          .Append(WebUtility.HtmlEncode(hit.Sql)).Append("</pre></div>");
 
         return Shell(hit.Name, sb.ToString());
     }
@@ -382,47 +401,70 @@ public class ReportWebHost
         return Shell("报表目录", sb.ToString());
     }
 
+    /// <summary>
+    /// 网页外壳。样式刻意用老写法（inline-block、margin 代替 flex/gap、不用 grid），
+    /// 院里还有只能开 IE11 的机器，flex 和 grid 在那边是散的，所以从一开始就不依赖它们。
+    /// </summary>
     private static readonly string ShellTemplate = """
         <!DOCTYPE html>
         <html lang="zh-CN"><head><meta charset="utf-8" />
+        <meta http-equiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width,initial-scale=1" />
         <title>__TITLE__ · ReportBox</title>
         <style>
           * { box-sizing: border-box; }
-          body { margin:0; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+          body { margin:0; font-family:"Microsoft YaHei","Segoe UI",sans-serif;
                  background:#F6F8FB; color:#1E293B; font-size:13.5px; }
           header { background:#0F172A; color:#fff; padding:14px 22px; }
           header b { font-size:15px; }
           header span { color:#94A3B8; font-size:11.5px; margin-left:8px; }
-          main { padding:18px 22px 40px; }
-          h1 { font-size:17px; margin:0 0 14px; }
-          h2 { font-size:16px; margin:0 0 14px; }
-          .bar { background:#fff; border:1px solid #E5E9F0; border-radius:10px; padding:12px 14px; margin-bottom:12px;
-                 display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-          .bar label { font-size:12px; color:#64748B; }
-          .bar input { padding:6px 9px; border:1px solid #E5E9F0; border-radius:6px; font-size:13px; }
+          /* 外层居中，只为了让报表块（inline-block）居中；里面文字再各自左对齐 */
+          main { padding:18px 22px 40px; text-align:center; }
+          h1 { font-size:17px; margin:0 0 14px; text-align:left; }
+          h2 { font-size:16px; margin:0 0 14px; text-align:left; }
+          .bar { background:#fff; border:1px solid #E5E9F0; border-radius:10px; padding:12px 14px;
+                 margin-bottom:12px; text-align:left; }
+          .bar label { font-size:12px; color:#64748B; margin-right:6px; }
+          .bar input { padding:6px 9px; border:1px solid #E5E9F0; border-radius:6px; font-size:13px;
+                       margin-right:10px; vertical-align:middle; }
           .btn { background:#2563EB; color:#fff; border:none; border-radius:6px; padding:7px 14px;
-                 font-size:13px; cursor:pointer; text-decoration:none; display:inline-block; }
+                 font-size:13px; cursor:pointer; text-decoration:none; display:inline-block; vertical-align:middle; }
           .btn.ghost { background:#fff; color:#475569; border:1px solid #E5E9F0; }
-          .meta { color:#64748B; font-size:12px; margin-bottom:8px; }
-          .paper { background:#fff; border:1px solid #E5E9F0; border-radius:10px; padding:26px 30px; overflow:auto; }
+          .bar .btn { margin-right:6px; }
+          .meta { color:#64748B; font-size:12px; margin-bottom:8px; text-align:left; }
+          .block { text-align:left; }
+          .paperwrap { text-align:center; }
+          .paper { background:#fff; border:1px solid #E5E9F0; border-radius:10px; padding:26px 30px;
+                   overflow:auto; text-align:center; }
           .err { background:#FEF2F2; border:1px solid #FECACA; color:#B91C1C;
-                 padding:10px 14px; border-radius:8px; margin-bottom:12px; }
-          .muted { color:#64748B; }
-          .sql { margin-top:14px; }
-          .sql summary { color:#64748B; font-size:12px; cursor:pointer; }
+                 padding:10px 14px; border-radius:8px; margin-bottom:12px; text-align:left; }
+          .muted { color:#64748B; text-align:left; }
+          .sql { margin-top:14px; text-align:left; }
+          .sql a { color:#64748B; font-size:12px; text-decoration:none; display:inline-block; padding:4px 0; }
+          .sql a:hover { color:#2563EB; }
           .sql pre { background:#0F172A; color:#E2E8F0; padding:14px; border-radius:8px;
-                     font-size:12px; overflow:auto; white-space:pre-wrap; }
-          .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
+                     font-size:12px; overflow:auto; white-space:pre-wrap; display:none; }
+          /* 卡片列表：IE 没有 grid，用 inline-block 排 */
+          .list { text-align:left; }
           .item { background:#fff; border:1px solid #E5E9F0; border-radius:10px; padding:14px;
-                  text-decoration:none; color:inherit; display:flex; flex-direction:column; gap:6px; }
+                  text-decoration:none; color:inherit; display:inline-block; width:260px;
+                  vertical-align:top; margin:0 10px 10px 0; }
           .item:hover { border-color:#2563EB; }
-          .item span { color:#94A3B8; font-size:11.5px; }
+          .item b { display:block; font-size:13.5px; margin-bottom:6px; }
+          .item span { color:#94A3B8; font-size:11.5px; display:block; }
           __RB_CSS__
         </style></head>
         <body>
         <header><b>ReportBox</b><span>本地报表查看</span></header>
-        <main><h1>__TITLE__</h1>__BODY__</main>
+        <main><h1>__TITLE__</h1><div class="block">__BODY__</div></main>
+        <script>
+          /* 老写法：不用 details 折叠标签（IE 不认会一直摊开），也不用箭头函数 */
+          function rbToggleSql(a) {
+            var pre = a.parentNode.getElementsByTagName('pre')[0];
+            if (!pre) return;
+            pre.style.display = (pre.style.display == 'block') ? 'none' : 'block';
+          }
+        </script>
         </body></html>
         """;
 
