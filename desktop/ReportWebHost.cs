@@ -551,6 +551,7 @@ public class ReportWebHost
               </select>
             </div>
             <div class="row"><label>横向</label><input type="checkbox" id="p-landscape" /></div>
+            <div class="hint">纸张和横向只对打印 / 出 PDF 起作用，网页和预览里看不出变化。</div>
             <div class="row"><label>序号列</label><input type="checkbox" id="p-index" /></div>
             <div class="row"><label>边框</label><input type="checkbox" id="p-border" /></div>
             <div class="row"><label>隔行色</label><input type="checkbox" id="p-zebra" /></div>
@@ -561,7 +562,7 @@ public class ReportWebHost
             <div class="cols">
               <div id="col-list"></div>
             </div>
-            <div class="hint">宽度填 0 表示按内容自适应；合计只对数字列生效，比率类不建议合计。</div>
+            <div class="hint">宽度填 0 表示按内容自适应；填了宽度只影响打印 / 出 PDF，网页里按内容排。单元格一律居中。合计只对数字列生效，比率类不参与。</div>
           </div>
 
           <div class="sec">
@@ -574,6 +575,7 @@ public class ReportWebHost
             <h3>合计行</h3>
             <div class="row"><label>显示</label><input type="checkbox" id="s-show" /></div>
             <div class="row"><label>文字</label><input type="text" id="s-label" /></div>
+            <div class="hint">哪几列参与合计由数据本身定：数字列自动加，比率列不加。</div>
           </div>
 
           <div class="sec">
@@ -625,9 +627,6 @@ public class ReportWebHost
               '</div>' +
               '<div class="l2">' +
                 '<span class="fld">'+(esc(c.field)||'（空列）')+'</span>' +
-                '<select data-k="align">' +
-                  ['left','center','right'].map(function(a){ return '<option value="'+a+'" '+(c.align===a?'selected':'')+'>'+
-                    ({left:'左',center:'中',right:'右'})[a]+'</option>'; }).join('') + '</select>' +
                 '<select data-k="format">' +
                   [['','自动'],['n0','整数'],['n1','1位'],['n2','2位'],['n3','3位'],['date','日期']]
                     .map(function(o){ return '<option value="'+o[0]+'" '+(c.format===o[0]?'selected':'')+'>'+o[1]+'</option>'; }).join('') +
